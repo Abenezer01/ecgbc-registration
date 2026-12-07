@@ -85,8 +85,25 @@ export const serveProtectedFile = (
     return next(new AppError("The requested file was not found", 404));
   }
 
-  // Prevent MIME-sniffing
+  // Prevent MIME-sniffing while allowing authenticated portals to embed PDFs in FileViewer
   res.setHeader("X-Content-Type-Options", "nosniff");
+  res.removeHeader("X-Frame-Options");
+  const envOrigins = (process.env.ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((o) => o.trim().replace(/\/$/, ""))
+    .filter(Boolean);
+  const frameAncestors = [
+    "'self'",
+    "https://registration.ecgbc.org",
+    "https://mychurch.ecgbc.org",
+    "https://staging-registration.ecgbc.org",
+    "https://staging-mychurch.ecgbc.org",
+    ...(process.env.NODE_ENV === "development"
+      ? ["http://localhost:3000", "http://localhost:3001", "http://localhost:3002"]
+      : []),
+    ...envOrigins,
+  ].join(" ");
+  res.setHeader("Content-Security-Policy", `frame-ancestors ${frameAncestors}`);
 
   return res.sendFile(targetPath);
 };

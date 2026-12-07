@@ -1,8 +1,11 @@
-import React from "react";
-import { DataTable, Button, Badge } from "@/components/ui";
+import React, { useState } from "react";
+import { DataTable, Button } from "@/components/ui";
 import { ReportingFee } from "../../hooks/useFinance";
 import { FeeStatusBadge } from "./FeeStatusBadge";
-import { Send, CheckCircle } from "lucide-react";
+import { ReceiptPreviewModal } from "./ReceiptPreviewModal";
+import { FileViewer } from "@/components/shared/FileViewer";
+import { fileUrl, getAttachmentFileName } from "@/lib/file-url";
+import { Send, CheckCircle, Receipt, FileText } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 import ActionStateDrawer from "@/components/action-state/ActionStateDrawer";
 
@@ -16,6 +19,20 @@ interface FeeTableProps {
 }
 
 export function FeeTable({ fees, isLoading, onSendClick, onPayClick, onVerifyClick, canManage = true }: FeeTableProps) {
+  const [receiptFee, setReceiptFee] = useState<ReportingFee | null>(null);
+  const [viewerFile, setViewerFile] = useState<{ url: string; name: string } | null>(null);
+
+  const openAttachment = (fee: ReportingFee) => {
+    if (!fee.report?.file) return;
+    const prefix = fee.crv || fee.report.crv
+      ? `CRV-${fee.crv || fee.report.crv}`
+      : `${fee.report.year || "report"}-attachment`;
+    setViewerFile({
+      url: fileUrl("report", fee.report.file),
+      name: getAttachmentFileName(prefix, fee.report.file),
+    });
+  };
+
   const columns = [
     {
       key: "member",
@@ -45,9 +62,17 @@ export function FeeTable({ fees, isLoading, onSendClick, onPayClick, onVerifyCli
             </p>
           )}
           {(row.crv || row.report?.crv) && (
-            <p className="text-[10px] font-mono font-semibold text-emerald-600 bg-emerald-50 border border-emerald-100 rounded px-1.5 py-0.5 inline-block mt-1">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setReceiptFee(row);
+              }}
+              title="View CRV Document"
+              className="text-[10px] font-mono font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded px-1.5 py-0.5 inline-flex items-center gap-1 mt-1 transition-colors cursor-pointer"
+            >
               CRV: {row.crv || row.report?.crv}
-            </p>
+            </button>
           )}
         </div>
       ),
@@ -65,6 +90,52 @@ export function FeeTable({ fees, isLoading, onSendClick, onPayClick, onVerifyCli
       key: "status",
       header: "Status",
       cell: (row: ReportingFee) => <FeeStatusBadge status={row.currentActionState || 'DRAFT'} />,
+    },
+    {
+      key: "crvDocument",
+      header: "CRV / Document",
+      cell: (row: ReportingFee) => {
+        const crvNumber = row.crv || row.report?.crv;
+        const canViewReceipt = Boolean(
+          crvNumber ||
+            row.currentActionState === "PAID" ||
+            row.currentActionState === "RECONCILED"
+        );
+        const hasAttachment = Boolean(row.report?.file);
+
+        if (!canViewReceipt && !hasAttachment) {
+          return <span className="text-xs text-zinc-400">—</span>;
+        }
+
+        return (
+          <div className="flex items-center gap-1.5 flex-wrap" onClick={(e) => e.stopPropagation()}>
+            {canViewReceipt && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setReceiptFee(row)}
+                className="h-7 px-2 text-xs gap-1 text-emerald-700 border-emerald-200 hover:bg-emerald-50 dark:text-emerald-400 dark:border-emerald-800 dark:hover:bg-emerald-950/30"
+              >
+                <Receipt className="h-3.5 w-3.5" />
+                {crvNumber ? "CRV Doc" : "Receipt"}
+              </Button>
+            )}
+            {hasAttachment && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => openAttachment(row)}
+                className="h-7 px-2 text-xs gap-1 text-blue-600 border-blue-200 hover:bg-blue-50 dark:text-blue-400 dark:border-blue-800 dark:hover:bg-blue-950/30"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                File
+              </Button>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: "approval",
@@ -132,5 +203,26 @@ export function FeeTable({ fees, isLoading, onSendClick, onPayClick, onVerifyCli
     );
   }
 
-  return <DataTable columns={columns} data={fees} rowKey={(row) => row.id} />;
+  return (
+    <>
+      <DataTable columns={columns} data={fees} rowKey={(row) => row.id} />
+
+      <ReceiptPreviewModal
+        open={Boolean(receiptFee)}
+        onClose={() => setReceiptFee(null)}
+        fee={receiptFee}
+        onViewAttachment={(fee) => {
+          setReceiptFee(null);
+          openAttachment(fee);
+        }}
+      />
+
+      <FileViewer
+        open={Boolean(viewerFile)}
+        onClose={() => setViewerFile(null)}
+        fileUrl={viewerFile?.url || null}
+        fileName={viewerFile?.name || null}
+      />
+    </>
+  );
 }

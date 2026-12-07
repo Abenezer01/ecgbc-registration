@@ -29,7 +29,14 @@ export interface ReportingFee {
   member?: {
     id: string;
     name: string;
+    nameEn?: string;
     email?: string;
+    certificateNo?: string;
+    city?: string;
+    region?: {
+      id: string;
+      description: string;
+    };
     memberCategory?: {
       id: string;
       value: string;
@@ -46,6 +53,8 @@ export interface ReportingFee {
     year: number;
     crv?: string;
     bankReference?: string;
+    file?: string;
+    reportedAt?: string;
     status?: {
       id: string;
       value: string;

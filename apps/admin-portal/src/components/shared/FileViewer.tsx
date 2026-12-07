@@ -14,7 +14,8 @@ interface FileViewerProps {
 export function FileViewer({ open, onClose, fileUrl, fileName }: FileViewerProps) {
   const getFileType = (name?: string) => {
     if (!name) return "unknown";
-    const ext = name.split(".").pop()?.toLowerCase();
+    const cleanName = name.split(/[?#]/)[0];
+    const ext = cleanName.split(".").pop()?.toLowerCase();
     if (ext === "pdf") return "pdf";
     if (["jpg", "jpeg", "png", "gif", "webp"].includes(ext || "")) return "image";
     return "unknown";

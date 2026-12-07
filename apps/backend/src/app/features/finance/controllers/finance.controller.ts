@@ -181,6 +181,33 @@ export const upsertCategoryFeeRate = catchAsync(
 // ---------------------------------------------------------------------------
 
 /** GET /finance/summary */
+const REPORTING_FEE_LIST_INCLUDE = {
+  member: {
+    select: {
+      id: true,
+      name: true,
+      nameEn: true,
+      email: true,
+      certificateNo: true,
+      city: true,
+      region: { select: { id: true, description: true } },
+      memberCategory: true,
+      type: true,
+    },
+  },
+  report: {
+    select: {
+      id: true,
+      year: true,
+      bankReference: true,
+      crv: true,
+      file: true,
+      reportedAt: true,
+      status: true,
+    },
+  },
+};
+
 export const getFinanceSummary = catchAsync(
   async (req: Request, res: Response) => {
     const [paid, pending, sent, recentFees] = await Promise.all([
@@ -205,10 +232,7 @@ export const getFinanceSummary = catchAsync(
       (prisma as any).reportingFee.findMany({
         take: 5,
         orderBy: { createdAt: "desc" },
-        include: {
-          member: { select: { id: true, name: true, email: true, memberCategory: true, type: true } },
-          report: { select: { id: true, year: true, bankReference: true, crv: true, status: true } },
-        },
+        include: REPORTING_FEE_LIST_INCLUDE,
       }),
     ]);
 
@@ -269,10 +293,7 @@ export const getReportingFees = catchAsync(
     const [fees, total] = await Promise.all([
       (prisma as any).reportingFee.findMany({
         where,
-        include: {
-          member: { select: { id: true, name: true, email: true, memberCategory: true, type: true } },
-          report: { select: { id: true, year: true, bankReference: true, crv: true, status: true } },
-        },
+        include: REPORTING_FEE_LIST_INCLUDE,
         orderBy: { createdAt: "desc" },
         take: limit,
         skip,
@@ -330,10 +351,16 @@ export const verifyFeePublic = catchAsync(
         amount: fee.amount,
         currency: fee.currency,
         status: fee.currentActionState,
+        crv: fee.crv || fee.report?.crv || null,
         paidAt: fee.paidAt,
         createdAt: fee.createdAt,
         member: fee.member,
-        report: fee.report,
+        report: fee.report
+          ? {
+              ...fee.report,
+              crv: fee.crv || fee.report.crv || null,
+            }
+          : null,
       }
     });
   }
