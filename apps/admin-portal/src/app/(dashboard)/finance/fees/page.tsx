@@ -1,91 +1,62 @@
 "use client";
 
-import React, { useState } from "react";
-import { useReportingFees, useSendFee, useMarkFeePaid, useVerifyPayment, ReportingFee } from "../../../../hooks/useFinance";
+import React, { useEffect, useState } from "react";
+import { useFinanceSummary, useReportingFees } from "../../../../hooks/useFinance";
 import { FeeTable } from "../../../../components/finance/FeeTable";
-import { SendFeeDialog } from "../../../../components/finance/SendFeeDialog";
-import { MarkPaidDialog } from "../../../../components/finance/MarkPaidDialog";
-import { VerifyPaymentDialog } from "../../../../components/finance/VerifyPaymentDialog";
-import { Pagination, Input, Select } from "@/components/ui";
+import { useFeeDialogs } from "../../../../components/finance/useFeeDialogs";
+import { Pagination, Input, Select, Button } from "@/components/ui";
 import { useAuth } from "@/hooks/useAuth";
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 
 export default function FinanceFeesPage() {
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState("");
+  const [yearFilter, setYearFilter] = useState<string>("");
+  const [missingCrvOnly, setMissingCrvOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const limit = 20;
   const { hasPermission } = useAuth();
   const canManage = hasPermission("manage_finance");
+  const { openSend, openPay, openVerify, dialogs } = useFeeDialogs();
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get("status");
+    const search = params.get("search");
+    const year = params.get("year");
+    const missingCrv = params.get("missingCrv");
+    if (status) setStatusFilter(status);
+    if (search) setSearchQuery(search);
+    if (year) setYearFilter(year);
+    if (missingCrv === "true") setMissingCrvOnly(true);
+  }, []);
+
+  const { data: summaryData } = useFinanceSummary();
+  const availableYears = summaryData?.availableYears || [];
 
   const { data, isLoading } = useReportingFees({
     page,
     limit,
     status: statusFilter || undefined,
     search: searchQuery.trim() || undefined,
+    year: yearFilter ? Number(yearFilter) : undefined,
+    missingCrv: missingCrvOnly || undefined,
   });
-  const { mutateAsync: sendFee, isPending: sending } = useSendFee();
-  const { mutateAsync: markPaid, isPending: paying } = useMarkFeePaid();
-  const { mutateAsync: verifyPayment, isPending: verifying } = useVerifyPayment();
 
-  // Dialog States
-  const [sendOpen, setSendOpen] = useState(false);
-  const [payOpen, setPayOpen] = useState(false);
-  const [verifyOpen, setVerifyOpen] = useState(false);
-  const [verificationResult, setVerificationResult] = useState<any>(null);
-  const [selectedFee, setSelectedFee] = useState<ReportingFee | null>(null);
+  const hasActiveFilters = Boolean(statusFilter || yearFilter || missingCrvOnly || searchQuery);
 
-  const handleSendClick = (fee: ReportingFee) => {
-    setSelectedFee(fee);
-    setSendOpen(true);
-  };
-
-  const handlePayClick = (fee: ReportingFee) => {
-    setSelectedFee(fee);
-    setPayOpen(true);
-  };
-
-  const handleVerifyClick = (fee: ReportingFee) => {
-    setSelectedFee(fee);
-    setVerificationResult(null);
-    setVerifyOpen(true);
-  };
-
-  const onConfirmSend = async (feeId: string) => {
-    try {
-      await sendFee({ feeId });
-      setSendOpen(false);
-    } catch (err) {
-      console.error(err);
-      alert("Failed to send fee");
-    }
-  };
-
-  const onConfirmPay = async (feeId: string, note?: string) => {
-    try {
-      await markPaid({ feeId, note });
-      setPayOpen(false);
-    } catch (err) {
-      console.error(err);
-      alert("Failed to mark fee as paid");
-    }
-  };
-
-  const onConfirmVerify = async (reference: string) => {
-    try {
-      // The admin can manually input suffix if needed later,
-      // but for now we rely on universal router auto-detection
-      const res = await verifyPayment({ reference });
-      setVerificationResult(res.verification);
-    } catch (err: any) {
-      console.error(err);
-      alert(err.response?.data?.message || err.message || "Failed to verify payment");
-    }
+  const clearFilters = () => {
+    setStatusFilter("");
+    setYearFilter("");
+    setMissingCrvOnly(false);
+    setSearchQuery("");
+    setPage(1);
   };
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+      <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
         <div className="relative flex-1 max-w-md">
           <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
           <Input
@@ -98,21 +69,62 @@ export default function FinanceFeesPage() {
             className="pl-9"
           />
         </div>
-        <div className="w-full sm:w-48">
-          <Select
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="w-40">
+            <Select
+              value={yearFilter}
+              onChange={(e) => {
+                setYearFilter(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">All Years</option>
+              {availableYears.map((yr) => (
+                <option key={yr} value={String(yr)}>
+                  {yr} E.C.
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          <div className="w-48">
+            <Select
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">All Statuses</option>
+              <option value="PAID">Paid</option>
+              <option value="RECONCILED">Reconciled</option>
+              <option value="PROCESSING">Processing</option>
+              <option value="ISSUED">Issued / Invoiced</option>
+              <option value="DRAFT">Draft</option>
+            </Select>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMissingCrvOnly((prev) => !prev);
               setPage(1);
             }}
+            className={`px-3 py-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+              missingCrvOnly
+                ? "bg-violet-50 border-violet-300 text-violet-700 dark:bg-violet-950/30 dark:border-violet-800 dark:text-violet-300"
+                : "bg-white border-zinc-200 text-zinc-600 hover:bg-zinc-50 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-300"
+            }`}
           >
-            <option value="">All Statuses</option>
-            <option value="PAID">Paid</option>
-            <option value="RECONCILED">Reconciled</option>
-            <option value="PROCESSING">Processing</option>
-            <option value="ISSUED">Issued / Invoiced</option>
-            <option value="DRAFT">Draft</option>
-          </Select>
+            Missing CRV Only
+          </button>
+
+          {hasActiveFilters && (
+            <Button type="button" variant="ghost" size="sm" onClick={clearFilters} className="gap-1 text-xs">
+              <X className="h-3.5 w-3.5" /> Reset
+            </Button>
+          )}
         </div>
       </div>
 
@@ -120,9 +132,9 @@ export default function FinanceFeesPage() {
         <FeeTable
           fees={data?.fees || []}
           isLoading={isLoading}
-          onSendClick={handleSendClick}
-          onPayClick={handlePayClick}
-          onVerifyClick={handleVerifyClick}
+          onSendClick={openSend}
+          onPayClick={openPay}
+          onVerifyClick={openVerify}
           canManage={canManage}
         />
         {data && data.total > limit && (
@@ -137,30 +149,7 @@ export default function FinanceFeesPage() {
         )}
       </div>
 
-      <SendFeeDialog
-        open={sendOpen}
-        onClose={() => setSendOpen(false)}
-        fee={selectedFee}
-        onConfirm={onConfirmSend}
-        isPending={sending}
-      />
-
-      <MarkPaidDialog
-        open={payOpen}
-        onClose={() => setPayOpen(false)}
-        fee={selectedFee}
-        onConfirm={onConfirmPay}
-        isPending={paying}
-      />
-
-      <VerifyPaymentDialog
-        open={verifyOpen}
-        onClose={() => setVerifyOpen(false)}
-        fee={selectedFee}
-        onVerify={onConfirmVerify}
-        isPending={verifying}
-        verificationResult={verificationResult}
-      />
+      {dialogs}
     </div>
   );
 }
