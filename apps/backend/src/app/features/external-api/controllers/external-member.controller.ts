@@ -6,6 +6,7 @@ import {
   toExternalMemberDTO,
   ExternalCertificateVerificationDTO,
 } from "../dtos/member.dto";
+import { submittedReportStatusWhere } from "../../report/enums/report-status.enum";
 
 function getApiKeyPermissions(req: Request) {
   const scopes: string[] = (req as any).apiKey?.scopes || [];
@@ -151,9 +152,9 @@ export const listMembers = catchAsync(
       }
 
       if (isReportedParam === "true") {
-        where.reports = { some: { year: reportYearNum } };
+        where.reports = { some: { year: reportYearNum, ...submittedReportStatusWhere } };
       } else if (isReportedParam === "false") {
-        where.reports = { none: { year: reportYearNum } };
+        where.reports = { none: { year: reportYearNum, ...submittedReportStatusWhere } };
       }
     }
 

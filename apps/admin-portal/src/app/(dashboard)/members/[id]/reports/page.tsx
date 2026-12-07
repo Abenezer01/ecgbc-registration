@@ -246,16 +246,27 @@ export default function ReportsPage() {
     {
       key: "year",
       header: "Report Year",
-      cell: (row: any) => <span className="font-semibold text-zinc-950 dark:text-white">{row.year} E.C</span>,
+      cell: (row: any) => (
+        <div>
+          <span className="font-semibold text-zinc-950 dark:text-white">{row.year} E.C</span>
+          {row.reportRequest?.title && (
+            <p className="text-xs text-zinc-500">{row.reportRequest.title}</p>
+          )}
+        </div>
+      ),
     },
     {
       key: "status",
       header: "Status",
-      cell: (row: any) => (
-        <Badge variant={row.status?.value === "submitted" ? "success" : "warning"}>
-          {row.status?.description || row.status?.value || "Unknown"}
-        </Badge>
-      ),
+      cell: (row: any) => {
+        const val = (row.status?.value || "").toLowerCase();
+        const isOk = val === "submitted" || val === "reported";
+        return (
+          <Badge variant={isOk ? "success" : "warning"}>
+            {row.status?.description || row.status?.value || "Unknown"}
+          </Badge>
+        );
+      },
     },
     {
       key: "feeStatus",
@@ -264,7 +275,7 @@ export default function ReportsPage() {
         if (!row.reportingFee) {
           return <span className="text-zinc-400 text-xs">—</span>;
         }
-        return <FeeStatusBadge status={row.reportingFee.status} />;
+        return <FeeStatusBadge status={row.reportingFee.currentActionState || row.reportingFee.status} />;
       },
     },
     {
@@ -326,7 +337,7 @@ export default function ReportsPage() {
       className: "text-right w-40",
       cell: (row: any) => (
         <div className="flex justify-end gap-2">
-          {!row.reportingFee && row.status?.value === "submitted" && (
+          {!row.reportingFee && (row.status?.value === "submitted" || row.status?.value === "reported") && (
             <Button
               onClick={() => {
                 setSelectedReportIdForFee(row.id);

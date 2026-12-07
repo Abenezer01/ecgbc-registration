@@ -3,11 +3,12 @@
 --
 --   Old system (source of truth) : members, fellowships, board members, files, reports,
 --                                  staff, staff-fellowship links
+--   Migrated / derived           : report requests (one closed request per legacy report year)
 --   Kept from the VPS (config)   : new lookups, permissions, role-permission links,
 --                                  payment methods, fee rules, migrations history
 --   Removed (VPS test data)      : activity, action states, name reservations, registration
 --                                  requests, church users, contact persons, lineage,
---                                  closures, transfers, reporting fees, report requests
+--                                  closures, transfers, reporting fees, prior report requests
 --
 -- Everything runs in one transaction: if any statement fails, the mysql client stops
 -- and nothing is committed.
@@ -84,6 +85,52 @@ INSERT INTO report
 SELECT
    `id`, `year`, `reportedAt`, NULLIF(`crv`, ''), `file`, `remark`, `statusId`, `memberId`, `councilFellowshipId`, `created_at`, `updated_at`
 FROM ecgbc_staging.report;
+
+-- Migrate legacy reports into the ReportRequest format:
+-- 1) Create one closed ReportRequest (`feeMode = 'NONE'`, `isActive = 0`) per distinct legacy year.
+INSERT INTO reportrequest
+  (`id`, `title`, `description`, `year`, `dueDate`, `feeMode`, `isActive`, `created_at`, `updated_at`)
+SELECT
+  UUID(),
+  IF(years.`year` >= 2020, CONCAT(years.`year`, ' Annual Report'), CONCAT(years.`year`, ' E.C Annual Report')),
+  CONCAT('Migrated legacy annual report records for ', years.`year`, '.'),
+  years.`year`,
+  IF(
+    years.`year` BETWEEN 2020 AND 2100,
+    STR_TO_DATE(CONCAT(years.`year`, '-12-31 23:59:59'), '%Y-%m-%d %H:%i:%s'),
+    IF(
+      years.`year` BETWEEN 1900 AND 2019,
+      STR_TO_DATE(CONCAT(years.`year` + 8, '-09-10 23:59:59'), '%Y-%m-%d %H:%i:%s'),
+      NOW(3)
+    )
+  ),
+  'NONE',
+  0,
+  NOW(3),
+  NOW(3)
+FROM (
+  SELECT DISTINCT `year`
+  FROM report
+  ORDER BY `year` ASC
+) AS years;
+
+-- 2) Remove empty `not_reported` / `pending` placeholder rows (non-reporting is represented
+--    by the absence of a submitted report in the ReportRequest format, and retaining empty
+--    rows would conflict with @@unique([memberId, year]) and ReportRequest compliance counts).
+DELETE r
+FROM report r
+JOIN datalookup d ON d.id = r.statusId
+WHERE LOWER(d.value) IN ('not_reported', 'pending')
+  AND NULLIF(TRIM(COALESCE(r.file, '')), '') IS NULL
+  AND NULLIF(TRIM(COALESCE(r.bankReference, '')), '') IS NULL
+  AND NULLIF(TRIM(COALESCE(r.crv, '')), '') IS NULL
+  AND NULLIF(TRIM(COALESCE(r.remark, '')), '') IS NULL;
+
+-- 3) Link remaining historical reports to their corresponding year's ReportRequest.
+UPDATE report r
+JOIN reportrequest rr ON rr.`year` = r.`year`
+SET r.`reportRequestId` = rr.`id`
+WHERE r.`reportRequestId` IS NULL;
 
 INSERT INTO staff
   (`id`, `email`, `fullName`, `firstName`, `lastName`, `phoneNumber`, `password`, `avatar`, `passwordResetToken`, `passwordResetExpiresIn`, `roleId`, `stateId`, `created_at`, `updated_at`)

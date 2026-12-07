@@ -4,6 +4,7 @@ import { catchAsync } from "../../../config/error.config";
 import AppError from "../../../shared/errors/app.error";
 import { sendSuccessResponse, sendPaginatedResponse } from "../../../shared/helpers/response.helper";
 import { calculateExpectedFeeForMember } from "../../finance/services/fee-resolver.service";
+import { submittedReportStatusWhere } from "../enums/report-status.enum";
 
 /**
  * Get all Report Requests
@@ -16,14 +17,18 @@ export const getReportRequests = catchAsync(
 
     const [requests, total] = await Promise.all([
       prisma.reportRequest.findMany({
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ isActive: "desc" }, { year: "desc" }, { createdAt: "desc" }],
         take: limit,
         skip,
         include: {
           _count: {
-            select: { reports: true }
-          }
-        }
+            select: {
+              reports: {
+                where: submittedReportStatusWhere,
+              },
+            },
+          },
+        },
       }),
       prisma.reportRequest.count(),
     ]);
@@ -44,10 +49,17 @@ export const getReportRequest = catchAsync(
       return next(new AppError("Report Request not found", 404));
     }
 
-    // Reports that are associated with this request and linked to members
+    // Reports that are associated with this request and represent actual member submissions
     const reported = await prisma.report.findMany({
-      where: { reportRequestId: id, memberId: { not: null } },
+      where: {
+        reportRequestId: id,
+        memberId: { not: null },
+        ...submittedReportStatusWhere,
+      },
       include: {
+        status: {
+          select: { id: true, value: true, description: true },
+        },
         member: {
           select: {
             id: true,
@@ -61,7 +73,7 @@ export const getReportRequest = catchAsync(
           },
         },
         reportingFee: {
-          select: { id: true, amount: true, currency: true, currentActionState: true },
+          select: { id: true, amount: true, currency: true, currentActionState: true, crv: true },
         },
       },
     });
@@ -121,7 +133,7 @@ export const getReportRequest = catchAsync(
  */
 export const createReportRequest = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
-    const { title, description, year, dueDate, isActive } = req.body;
+    const { title, description, year, dueDate, feeMode, isActive } = req.body;
 
     if (!title || !year || !dueDate) {
       return next(new AppError("Title, year, and dueDate are required", 400));
@@ -133,6 +145,7 @@ export const createReportRequest = catchAsync(
         description,
         year: Number(year),
         dueDate: new Date(dueDate),
+        ...(feeMode && { feeMode }),
         isActive: isActive !== undefined ? Boolean(isActive) : true,
       },
     });
@@ -147,7 +160,7 @@ export const createReportRequest = catchAsync(
 export const updateReportRequest = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
     const { id } = req.params;
-    const { title, description, year, dueDate, isActive } = req.body;
+    const { title, description, year, dueDate, feeMode, isActive } = req.body;
 
     const existing = await prisma.reportRequest.findUnique({ where: { id } });
     if (!existing) {
@@ -161,6 +174,7 @@ export const updateReportRequest = catchAsync(
         ...(description !== undefined && { description }),
         ...(year && { year: Number(year) }),
         ...(dueDate && { dueDate: new Date(dueDate) }),
+        ...(feeMode && { feeMode }),
         ...(isActive !== undefined && { isActive: Boolean(isActive) }),
       },
     });

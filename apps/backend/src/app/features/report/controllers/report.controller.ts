@@ -4,7 +4,11 @@ import prisma from "../../../config/db.config";
 import { catchAsync } from "../../../config/error.config";
 import AppError from "../../../shared/errors/app.error";
 import { DataLookup } from "@prisma/client";
-import { ReportStatus } from "../enums/report-status.enum";
+import {
+  ReportStatus,
+  isNonSubmittedReportStatus,
+  submittedReportStatusWhere,
+} from "../enums/report-status.enum";
 import {
   DESTINANTIONS,
   FILTERS,
@@ -103,7 +107,13 @@ export const getReports = catchAsync(
     const [reports, total] = await Promise.all([
       prisma.report.findMany({
         where: whereFilters,
-        include: { status: true, member: true, councilFellowship: true, reportingFee: true },
+        include: {
+          status: true,
+          member: true,
+          councilFellowship: true,
+          reportingFee: true,
+          reportRequest: { select: { id: true, title: true, year: true } },
+        },
         orderBy: {
          year: "desc",
         },
@@ -125,6 +135,19 @@ export const getReports = catchAsync(
 export const getReportSummary = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
     const whereFilters = { ...(req as any).filters };
+    const submittedWhere =
+      Object.keys(whereFilters).length > 0
+        ? { AND: [whereFilters, submittedReportStatusWhere] }
+        : submittedReportStatusWhere;
+
+    const latestRequest = await prisma.reportRequest.findFirst({
+      orderBy: [{ isActive: "desc" }, { year: "desc" }, { createdAt: "desc" }],
+      select: { id: true },
+    });
+
+    const fellowshipReportWhere = latestRequest
+      ? { AND: [submittedWhere, { reportRequestId: latestRequest.id, memberId: { not: null } }] }
+      : { AND: [submittedWhere, { memberId: { not: null } }] };
 
     const [
       totalRequests,
@@ -140,7 +163,7 @@ export const getReportSummary = catchAsync(
     ] = await Promise.all([
       prisma.reportRequest.count(),
       prisma.reportRequest.count({ where: { isActive: true } }),
-      prisma.report.count({ where: whereFilters }),
+      prisma.report.count({ where: submittedWhere }),
       prisma.report.groupBy({
         by: ['statusId'],
         _count: { id: true },
@@ -152,7 +175,7 @@ export const getReportSummary = catchAsync(
       }),
       prisma.member.count({ where: { isActive: true } }),
       prisma.report.findMany({
-        where: whereFilters,
+        where: submittedWhere,
         orderBy: { createdAt: 'desc' },
         take: 5,
         include: {
@@ -169,7 +192,7 @@ export const getReportSummary = catchAsync(
       prisma.report.groupBy({
         by: ['councilFellowshipId'],
         _count: { id: true },
-        where: { ...whereFilters, councilFellowshipId: { not: undefined } }
+        where: { ...fellowshipReportWhere, councilFellowshipId: { not: undefined } }
       }),
       prisma.councilFellowship.findMany({ select: { id: true, name: true } })
     ]);
@@ -265,18 +288,18 @@ export const createMemberReport = catchAsync(
     // RBAC enforcement for creating member report
     await assertAccessToMemberId(req, memberRecord.id);
 
-    // Check for existing report to prevent double reporting
+    // Check for existing report to prevent double reporting (while allowing transition from legacy not_reported / PENDING)
     const existingReport = await prisma.report.findFirst({
-      where: reportRequestId ? {
-        memberId: member,
-        reportRequestId: reportRequestId,
-      } : {
-        memberId: member,
-        year: Number(year),
+      where: {
+        OR: [
+          { memberId: member, year: Number(year) },
+          ...(reportRequestId ? [{ memberId: member, reportRequestId }] : []),
+        ],
       },
+      include: { status: true },
     });
 
-    if (existingReport) {
+    if (existingReport && !isNonSubmittedReportStatus(existingReport.status?.value)) {
       return next(new AppError('This member has already reported for this request/year', 400));
     }
 
@@ -285,23 +308,31 @@ export const createMemberReport = catchAsync(
     }
 
     if (bankReference) {
-      await validateBankReference(bankReference, undefined, bankSuffix);
+      await validateBankReference(bankReference, existingReport?.id, bankSuffix);
     }
 
-    const report = await prisma.report.create({
-      data: {
-        reportedAt: reportedAtDate,
-        year: Number(year),
-        statusId: reportedStatus.id,
-        memberId: member,
-        councilFellowshipId: memberRecord.councilFellowshipId,
-        file: file || "",
-        bankReference: bankReference || "",
-        remark: remark || "",
-        ...(reportRequestId && { reportRequestId }),
-      },
-      include: { status: true, member: true, councilFellowship: true, reportingFee: true },
-    });
+    const reportData = {
+      reportedAt: reportedAtDate,
+      year: Number(year),
+      statusId: reportedStatus.id,
+      memberId: member,
+      councilFellowshipId: memberRecord.councilFellowshipId,
+      file: file || "",
+      bankReference: bankReference || "",
+      remark: remark || "",
+      ...(reportRequestId && { reportRequestId }),
+    };
+
+    const report = existingReport
+      ? await prisma.report.update({
+          where: { id: existingReport.id },
+          data: reportData,
+          include: { status: true, member: true, councilFellowship: true, reportingFee: true },
+        })
+      : await prisma.report.create({
+          data: reportData,
+          include: { status: true, member: true, councilFellowship: true, reportingFee: true },
+        });
 
     await resolveFeeAndCreate(report.id, member, reportRequestId);
     

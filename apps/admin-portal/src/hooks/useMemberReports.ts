@@ -14,6 +14,19 @@ export interface Report {
     value: string;
     description: string;
   };
+  reportRequest?: {
+    id: string;
+    title: string;
+    year: number;
+  };
+  reportingFee?: {
+    id: string;
+    amount: string;
+    currency: string;
+    status?: string;
+    currentActionState?: string;
+    crv?: string;
+  };
 }
 
 export function useMemberReports(memberId: string) {

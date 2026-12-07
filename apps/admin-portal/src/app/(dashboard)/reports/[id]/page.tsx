@@ -74,16 +74,22 @@ export default function ReportRequestDetailPage() {
   const notReportedCount = data?.notReported?.length || 0;
   const reportedPercentage = totalMembers > 0 ? Math.round((reportedCount / totalMembers) * 100) : 0;
   
-  const paidFees = data?.reported?.filter((r: any) => r.reportingFee?.status === "PAID").length || 0;
+  const getFeeState = (fee: any) => fee?.currentActionState || fee?.status || "";
+  const isFeePaid = (fee: any) => {
+    const s = getFeeState(fee);
+    return s === "PAID" || s === "RECONCILED";
+  };
+
+  const paidFees = data?.reported?.filter((r: any) => isFeePaid(r.reportingFee)).length || 0;
   const feeCompletionRate = reportedCount > 0 ? Math.round((paidFees / reportedCount) * 100) : 0;
 
   const generatedExpectedAmount = data?.reported?.reduce((sum: number, r: any) => sum + Number(r.reportingFee?.amount || 0), 0) || 0;
   const potentialAdditionalRevenue = Number(data?.potentialAdditionalRevenue || 0);
   const totalExpectedAmount = generatedExpectedAmount + potentialAdditionalRevenue;
   
-  const totalPaidAmount = data?.reported?.reduce((sum: number, r: any) => sum + (r.reportingFee?.status === "PAID" ? Number(r.reportingFee.amount) : 0), 0) || 0;
+  const totalPaidAmount = data?.reported?.reduce((sum: number, r: any) => sum + (isFeePaid(r.reportingFee) ? Number(r.reportingFee.amount) : 0), 0) || 0;
   
-  const generatedPendingAmount = data?.reported?.reduce((sum: number, r: any) => sum + (r.reportingFee?.status !== "PAID" ? Number(r.reportingFee?.amount || 0) : 0), 0) || 0;
+  const generatedPendingAmount = data?.reported?.reduce((sum: number, r: any) => sum + (!isFeePaid(r.reportingFee) ? Number(r.reportingFee?.amount || 0) : 0), 0) || 0;
   const totalPendingAmount = generatedPendingAmount + potentialAdditionalRevenue;
 
   // ---- Fellowship breakdown (computed client-side) ----
@@ -574,19 +580,24 @@ function ReportedMembersTable({ members }: { members: any[] }) {
                 {r.year}
               </td>
               <td className="py-4">
-                {r.reportingFee ? (
-                  <span
-                    className={`text-xs px-2 py-1 rounded-full font-medium ${
-                      r.reportingFee.status === "PAID"
-                        ? "bg-emerald-100 text-emerald-700"
-                        : r.reportingFee.status === "SENT"
-                        ? "bg-blue-100 text-blue-700"
-                        : "bg-amber-100 text-amber-700"
-                    }`}
-                  >
-                    {r.reportingFee.status}
-                  </span>
-                ) : (
+                {r.reportingFee ? (() => {
+                  const feeState = r.reportingFee.currentActionState || r.reportingFee.status || "DRAFT";
+                  return (
+                    <span
+                      className={`text-xs px-2 py-1 rounded-full font-medium ${
+                        feeState === "PAID" || feeState === "RECONCILED"
+                          ? "bg-emerald-100 text-emerald-700"
+                          : feeState === "SENT" || feeState === "ISSUED"
+                          ? "bg-blue-100 text-blue-700"
+                          : feeState === "PROCESSING"
+                          ? "bg-indigo-100 text-indigo-700"
+                          : "bg-amber-100 text-amber-700"
+                      }`}
+                    >
+                      {feeState}
+                    </span>
+                  );
+                })() : (
                   <span className="text-xs text-zinc-400">—</span>
                 )}
               </td>

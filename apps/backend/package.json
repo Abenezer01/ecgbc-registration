@@ -45,6 +45,8 @@
     "script:count-fellowship-members": "tsx ./src/scripts/count-fellowship-members.ts",
     "script:top-fellowship-member-counts": "tsx ./src/scripts/top-fellowship-member-counts.ts",
     "script:rbac-smoke": "tsx ./src/scripts/rbac-smoke.ts",
+    "script:migrate-reports": "tsx ./src/scripts/migrate-old-reports-to-requests.ts",
+    "script:migrate-reports:apply": "tsx ./src/scripts/migrate-old-reports-to-requests.ts --apply",
     "seed:insa": "tsx ./src/scripts/seed-insa-test-accounts.ts"
   },
   "prisma": {

@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import prisma from "../../../config/db.config";
 import { catchAsync } from "../../../config/error.config";
 import { sendSuccessResponse } from "../../../shared/helpers/response.helper";
+import { isNonSubmittedReportStatus } from "../../report/enums/report-status.enum";
 
 export const getAnalytics = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
   const reqAny = req as any;
@@ -193,7 +194,7 @@ export const getAnalytics = catchAsync(async (req: Request, res: Response, next:
     });
 
     const submittedCount = reports.filter(
-      (r) => r.status.value !== "PENDING" && r.status.value !== "NOT_REPORTED"
+      (r) => !isNonSubmittedReportStatus(r.status?.value)
     ).length;
     overallComplianceRate = Math.round((submittedCount / totalMembers) * 100);
 

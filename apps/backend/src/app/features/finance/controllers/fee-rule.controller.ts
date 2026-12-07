@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import prisma from "../../../config/db.config";
 import { catchAsync } from "../../../config/error.config";
+import { isNonSubmittedReportStatus } from "../../report/enums/report-status.enum";
 
 export const getFeeRules = catchAsync(async (req: Request, res: Response) => {
   const rules = await (prisma as any).feeRule.findMany({
@@ -118,8 +119,24 @@ export const generateMissingFees = catchAsync(async (req: Request, res: Response
         none: { reportRequestId },
       },
     },
-    select: { id: true },
+    select: { id: true, councilFellowshipId: true },
   });
+
+  // Resolve the pending/not_reported lookup once outside the loop
+  const pendingStatus =
+    (await prisma.dataLookup.findFirst({
+      where: { value: "PENDING", type: "REPORT_STATUS" },
+    })) ||
+    (await prisma.dataLookup.findFirst({
+      where: { value: "not_reported", type: "report_state" },
+    }));
+
+  if (!pendingStatus) {
+    return res.status(500).json({
+      status: "error",
+      message: "Pending/not_reported status lookup not found.",
+    });
+  }
 
   let generatedCount = 0;
   
@@ -127,27 +144,39 @@ export const generateMissingFees = catchAsync(async (req: Request, res: Response
   const { resolveFeeAndCreate } = await import("../services/fee-resolver.service");
 
   for (const member of membersWithoutReport) {
-    // We create a dummy unsubmitted report for them to attach the fee?
-    // Wait, ReportingFee requires a ReportId. If they haven't submitted, they don't have a report.
-    // We need to create an auto-generated "NOT SUBMITTED" report.
-    
-    // First, find the "NOT_REPORTED" or "PENDING" status
-    const pendingStatus = await prisma.dataLookup.findFirst({
-      where: { value: "PENDING", type: "REPORT_STATUS" },
+    // Handle any pre-existing legacy row for (memberId, year) to avoid @@unique([memberId, year]) collisions
+    const existingForYear = await prisma.report.findFirst({
+      where: { memberId: member.id, year: request.year },
+      include: { status: true, reportingFee: true },
     });
 
-    if (!pendingStatus) continue;
+    let targetReportId: string;
+    if (existingForYear) {
+      if (!isNonSubmittedReportStatus(existingForYear.status?.value)) {
+        continue;
+      }
+      await prisma.report.update({
+        where: { id: existingForYear.id },
+        data: { reportRequestId: request.id },
+      });
+      targetReportId = existingForYear.id;
+      if (existingForYear.reportingFee) {
+        continue;
+      }
+    } else {
+      const report = await prisma.report.create({
+        data: {
+          year: request.year,
+          memberId: member.id,
+          councilFellowshipId: member.councilFellowshipId,
+          statusId: pendingStatus.id,
+          reportRequestId: request.id,
+        },
+      });
+      targetReportId = report.id;
+    }
 
-    const report = await prisma.report.create({
-      data: {
-        year: request.year,
-        memberId: member.id,
-        statusId: pendingStatus.id,
-        reportRequestId: request.id,
-      },
-    });
-
-    await resolveFeeAndCreate(report.id, member.id, request.id);
+    await resolveFeeAndCreate(targetReportId, member.id, request.id);
     generatedCount++;
   }
 

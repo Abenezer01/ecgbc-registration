@@ -5,6 +5,10 @@ import AppError from "../../../shared/errors/app.error";
 import { sendSuccessResponse } from "../../../shared/helpers/response.helper";
 import { logActivity, ActivityAction, ActivityEntity } from "../../../shared/services/activity.service";
 import { resolveFeeAndCreate, previewFee } from "../../finance/services/fee-resolver.service";
+import {
+  isNonSubmittedReportStatus,
+  submittedReportStatusWhere,
+} from "../../report/enums/report-status.enum";
 
 /**
  * Get church portal files (authenticated church user's member files)
@@ -37,7 +41,10 @@ export const getChurchPortalReportRequests = catchAsync(
       orderBy: { dueDate: "asc" },
       include: {
         reports: {
-          where: { memberId: churchUser.memberId },
+          where: {
+            memberId: churchUser.memberId,
+            ...submittedReportStatusWhere,
+          },
           select: { id: true }
         }
       }
@@ -56,9 +63,18 @@ export const getChurchPortalReports = catchAsync(
     const churchUser = churchUserReq.churchUser;
 
     const reports = await prisma.report.findMany({
-      where: { memberId: churchUser.memberId },
+      where: {
+        memberId: churchUser.memberId,
+        OR: [
+          submittedReportStatusWhere,
+          { reportingFee: { isNot: null } },
+        ],
+      },
       include: {
         status: true,
+        reportRequest: {
+          select: { id: true, title: true, year: true },
+        },
         reportingFee: {
           select: {
             id: true,
@@ -85,10 +101,27 @@ export const createChurchPortalReport = catchAsync(
     const { year, bankReference, reportedAt, remark, reportRequestId } = req.body;
     const reportFile = req.file;
 
+    const existingForYearOrRequest = await prisma.report.findFirst({
+      where: {
+        OR: [
+          { memberId: churchUser.memberId, year: Number(year) },
+          ...(reportRequestId ? [{ memberId: churchUser.memberId, reportRequestId }] : []),
+        ],
+      },
+      include: { status: true },
+    });
+
+    if (existingForYearOrRequest && !isNonSubmittedReportStatus(existingForYearOrRequest.status?.value)) {
+      return next(new AppError("A report has already been submitted for this request/year.", 409));
+    }
+
     // Enforce bank reference uniqueness
     if (bankReference) {
       const existing = await prisma.report.findFirst({
-        where: { bankReference },
+        where: {
+          bankReference,
+          ...(existingForYearOrRequest ? { NOT: { id: existingForYearOrRequest.id } } : {}),
+        },
       });
       if (existing) {
         return next(new AppError(`Bank reference "${bankReference}" has already been used. Please provide a unique bank reference number.`, 409));
@@ -104,29 +137,45 @@ export const createChurchPortalReport = catchAsync(
       throw new AppError("Default report status not found in system settings.", 500);
     }
 
-    const report = await prisma.report.create({
-      data: {
-        year: Number(year),
-        bankReference: bankReference || null,
-        reportedAt: reportedAt ? new Date(reportedAt) : new Date(),
-        remark: remark || null,
-        file: reportFile?.filename || null,
-        memberId: churchUser.memberId,
-        statusId: reportedStatus.id,
-        ...(reportRequestId && { reportRequestId }),
-      },
-      include: {
-        status: true,
-        reportingFee: {
-          select: {
-            id: true,
-            amount: true,
-            currency: true,
-            currentActionState: true,
-          }
-        }
-      }
+    const memberRecord = await prisma.member.findUnique({
+      where: { id: churchUser.memberId },
+      select: { councilFellowshipId: true },
     });
+
+    const reportInclude = {
+      status: true,
+      reportingFee: {
+        select: {
+          id: true,
+          amount: true,
+          currency: true,
+          currentActionState: true,
+        },
+      },
+    };
+
+    const reportPayload = {
+      year: Number(year),
+      bankReference: bankReference || null,
+      reportedAt: reportedAt ? new Date(reportedAt) : new Date(),
+      remark: remark || null,
+      file: reportFile?.filename || null,
+      memberId: churchUser.memberId,
+      ...(memberRecord?.councilFellowshipId && { councilFellowshipId: memberRecord.councilFellowshipId }),
+      statusId: reportedStatus.id,
+      ...(reportRequestId && { reportRequestId }),
+    };
+
+    const report = existingForYearOrRequest
+      ? await prisma.report.update({
+          where: { id: existingForYearOrRequest.id },
+          data: reportPayload,
+          include: reportInclude,
+        })
+      : await prisma.report.create({
+          data: reportPayload,
+          include: reportInclude,
+        });
 
     // Attempt to automatically resolve and create a ReportingFee based on FeeRules
     await resolveFeeAndCreate(report.id, churchUser.memberId, reportRequestId);
@@ -248,9 +297,9 @@ export const getDashboardStats = catchAsync(
 
     const [fileCount, reportCount, recentActivity] = await Promise.all([
       prisma.file.count({ where: { memberId: churchUser.memberId } }),
-      prisma.report.count({ where: { memberId: churchUser.memberId } }),
+      prisma.report.count({ where: { memberId: churchUser.memberId, ...submittedReportStatusWhere } }),
       prisma.report.findMany({
-        where: { memberId: churchUser.memberId },
+        where: { memberId: churchUser.memberId, ...submittedReportStatusWhere },
         orderBy: { createdAt: "desc" },
         take: 5,
         select: {

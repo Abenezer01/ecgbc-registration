@@ -23,8 +23,14 @@ export interface GlobalReport {
     id: string;
     amount: string;
     currency: string;
-    status: string;
+    status?: string;
+    currentActionState?: string;
     crv?: string;
+  };
+  reportRequest?: {
+    id: string;
+    title: string;
+    year: number;
   };
 }
 
@@ -56,7 +62,7 @@ export interface ReportSummaryData {
     year: number;
     member: { id: string; name: string } | null;
     status: { value: string };
-    reportingFee?: { status: string } | null;
+    reportingFee?: { status?: string; currentActionState?: string } | null;
   }[];
   submissionsByStatus: {
     status: string;

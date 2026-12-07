@@ -1,3 +1,5 @@
+import { isNonSubmittedReportStatus } from "../../report/enums/report-status.enum";
+
 export interface ExternalMemberReportingStatus {
   hasReported: boolean;
   year?: number;
@@ -169,7 +171,9 @@ export function toExternalMemberDTO(
 
   // Include Reporting Status when requested & permitted
   if (options?.includeReports && Array.isArray(member.reports)) {
-    const reportsList = member.reports;
+    const reportsList = member.reports.filter(
+      (r: any) => !isNonSubmittedReportStatus(r.status?.value)
+    );
     const filterYear = options?.reportYearFilter;
 
     let hasReportedForYear = false;

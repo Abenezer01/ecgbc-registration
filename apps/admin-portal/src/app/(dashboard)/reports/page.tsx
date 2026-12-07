@@ -160,26 +160,44 @@ export default function ReportsPage() {
     },
     {
       key: "year",
-      header: "Year",
-      cell: (row: GlobalReport) => <span className="font-medium text-zinc-900">{row.year}</span>,
+      header: "Year / Request",
+      cell: (row: GlobalReport) => (
+        <div>
+          <span className="font-medium text-zinc-900">{row.year}</span>
+          {row.reportRequest?.title && (
+            <p className="text-xs text-zinc-500">{row.reportRequest.title}</p>
+          )}
+        </div>
+      ),
     },
     {
       key: "status",
       header: "Status",
-      cell: (row: GlobalReport) => (
-        <span className="text-xs px-2 py-1 bg-emerald-100 text-emerald-700 rounded-full font-medium">
-          {row.status?.value || "REPORTED"}
-        </span>
-      ),
+      cell: (row: GlobalReport) => {
+        const val = (row.status?.value || "REPORTED").toLowerCase();
+        const isNotSubmitted = val === "not_reported" || val === "pending";
+        return (
+          <span
+            className={`text-xs px-2 py-1 rounded-full font-medium ${
+              isNotSubmitted
+                ? "bg-amber-100 text-amber-700"
+                : "bg-emerald-100 text-emerald-700"
+            }`}
+          >
+            {row.status?.description || row.status?.value || "REPORTED"}
+          </span>
+        );
+      },
     },
     {
       key: "fee",
       header: "Fee Status",
       cell: (row: GlobalReport) => {
         if (!row.reportingFee) return <span className="text-xs text-neutral-400">—</span>;
-        const s = row.reportingFee.status;
-        if (s === "PAID") return <span className="text-xs px-2 py-1 bg-emerald-100 text-emerald-700 rounded-full font-medium">Paid</span>;
-        if (s === "SENT") return <span className="text-xs px-2 py-1 bg-blue-100 text-blue-700 rounded-full font-medium">Invoiced</span>;
+        const s = row.reportingFee.currentActionState || row.reportingFee.status;
+        if (s === "PAID" || s === "RECONCILED") return <span className="text-xs px-2 py-1 bg-emerald-100 text-emerald-700 rounded-full font-medium">{s === "RECONCILED" ? "Reconciled" : "Paid"}</span>;
+        if (s === "SENT" || s === "ISSUED") return <span className="text-xs px-2 py-1 bg-blue-100 text-blue-700 rounded-full font-medium">Invoiced</span>;
+        if (s === "PROCESSING") return <span className="text-xs px-2 py-1 bg-indigo-100 text-indigo-700 rounded-full font-medium">Processing</span>;
         return <span className="text-xs px-2 py-1 bg-amber-100 text-amber-700 rounded-full font-medium">Pending</span>;
       },
     },
@@ -494,7 +512,9 @@ export default function ReportsPage() {
                     <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
                       {rs.status.value}
                     </span>
-                    {rs.reportingFee?.status === "PAID" && (
+                    {(rs.reportingFee?.currentActionState === "PAID" ||
+                      rs.reportingFee?.currentActionState === "RECONCILED" ||
+                      rs.reportingFee?.status === "PAID") && (
                       <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-green-100 text-green-700 flex items-center gap-1">
                         <Banknote className="h-3 w-3" /> Paid
                       </span>
