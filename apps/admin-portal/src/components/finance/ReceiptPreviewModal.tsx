@@ -6,11 +6,15 @@ import { Printer, FileText } from "lucide-react";
 import { ReportingFee } from "@/hooks/useFinance";
 import { formatCurrency } from "@/lib/utils";
 
+export type ReceiptFeeData = ReportingFee & {
+  hasFeeRecord?: boolean;
+};
+
 interface ReceiptPreviewModalProps {
   open: boolean;
   onClose: () => void;
-  fee: ReportingFee | null;
-  onViewAttachment?: (fee: ReportingFee) => void;
+  fee: ReceiptFeeData | null;
+  onViewAttachment?: (fee: ReceiptFeeData) => void;
 }
 
 const CHURCH_PORTAL_URL =
@@ -35,8 +39,13 @@ function formatReceiptDate(value?: string | null): string {
   });
 }
 
-function buildReceiptHtml(fee: ReportingFee): string {
-  const crvNumber = fee.crv || fee.report?.crv || "";
+function buildReceiptHtml(fee: ReceiptFeeData): string {
+  const crvNumber =
+    fee.crv ||
+    fee.report?.crv ||
+    (fee.report?.bankReference?.toUpperCase().includes("CRV")
+      ? fee.report.bankReference.trim()
+      : "");
   const bankReference = fee.report?.bankReference || "";
   const paidDate = formatReceiptDate(
     fee.paidAt || fee.report?.reportedAt || fee.updatedAt || fee.createdAt
@@ -45,6 +54,7 @@ function buildReceiptHtml(fee: ReportingFee): string {
   const formattedAmount = formatCurrency(fee.amount, fee.currency || "ETB", 2);
   const yearLabel = fee.report?.year ? `${fee.report.year} E.C.` : "—";
   const verifyUrl = `${CHURCH_PORTAL_URL}/verify-fee/${fee.id}`;
+  const showVerifyQr = fee.hasFeeRecord !== false;
   const isCleared =
     fee.currentActionState === "PAID" || fee.currentActionState === "RECONCILED";
   const statusLabel =
@@ -168,14 +178,18 @@ function buildReceiptHtml(fee: ReportingFee): string {
       </div>
 
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;">
-        <div>
-          <p style="font-size: 12px; color: #52525b; font-weight: 500; margin: 0 0 8px 0;">Scan to Verify</p>
-          <img
-            src="https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=${encodeURIComponent(verifyUrl)}"
-            alt="Verification QR Code"
-            style="width: 96px; height: 96px; border: 1px solid #e4e4e7; border-radius: 6px;"
-          />
-        </div>
+        ${
+          showVerifyQr
+            ? `<div>
+                <p style="font-size: 12px; color: #52525b; font-weight: 500; margin: 0 0 8px 0;">Scan to Verify</p>
+                <img
+                  src="https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=${encodeURIComponent(verifyUrl)}"
+                  alt="Verification QR Code"
+                  style="width: 96px; height: 96px; border: 1px solid #e4e4e7; border-radius: 6px;"
+                />
+              </div>`
+            : `<div></div>`
+        }
         <div style="background: ${isCleared ? "#dcfce7" : "#fef3c7"}; border: 1px solid ${isCleared ? "#86efac" : "#fcd34d"}; border-radius: 8px; padding: 14px 28px;">
           <p style="color: ${isCleared ? "#166534" : "#92400e"}; font-size: 16px; font-weight: 700; margin: 0; letter-spacing: -0.3px;">${escapeHtml(statusLabel)}</p>
         </div>

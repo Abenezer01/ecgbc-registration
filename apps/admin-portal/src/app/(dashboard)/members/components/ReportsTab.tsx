@@ -6,8 +6,9 @@ import { Badge, DataTable, Button, DateInput, Modal, ModalFooter, FormField, Inp
 import { useMemberReports, useCreateMemberReport, useUpdateMemberReport, useDeleteMemberReport } from "@/hooks/useMemberReports";
 import { usePaymentMethods, useVerifyPayment } from "@/hooks/useFinance";
 import { useAuth } from "@/hooks/useAuth";
-import { fileUrl } from "@/lib/file-url";
-import { FileViewer } from "@/components/shared/FileViewer";
+import { fileUrl, getAttachmentFileName } from "@/lib/file-url";
+import { ReceiptFeeData } from "@/components/finance/ReceiptPreviewModal";
+import { CrvDocumentCell, ReportDocumentModals, reportToReceiptFee } from "@/components/finance/CrvDocumentCell";
 import ActionStateDrawer from "@/components/action-state/ActionStateDrawer";
 
 interface ReportsTabProps {
@@ -31,10 +32,9 @@ export function ReportsTab({ member }: ReportsTabProps) {
   const [reportFile, setReportFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // File Viewer states
-  const [viewerOpen, setViewerOpen] = useState(false);
-  const [viewerUrl, setViewerUrl] = useState<string | null>(null);
-  const [viewerName, setViewerName] = useState<string | null>(null);
+  // File Viewer & CRV Receipt states
+  const [viewerFile, setViewerFile] = useState<{ url: string; name: string } | null>(null);
+  const [receiptFee, setReceiptFee] = useState<ReceiptFeeData | null>(null);
 
   // Queries & Mutations
   const { data: reports = [], isLoading, refetch } = useMemberReports(memberId);
@@ -169,10 +169,12 @@ export function ReportsTab({ member }: ReportsTabProps) {
   };
 
   const triggerViewer = (relativeUrl: string, name: string) => {
-    const fullUrl = fileUrl("report", relativeUrl);
-    setViewerUrl(fullUrl);
-    setViewerName(name);
-    setViewerOpen(true);
+    setViewerFile({ url: fileUrl("report", relativeUrl), name });
+  };
+
+  const openReceiptFromReport = (row: any) => {
+    const feeData = reportToReceiptFee(row, member);
+    if (feeData) setReceiptFee(feeData);
   };
 
   const openEditFlow = (row: any) => {
@@ -208,10 +210,9 @@ export function ReportsTab({ member }: ReportsTabProps) {
     {
       key: "crv",
       header: "CRV",
-      cell: (row: any) => {
-        if (!row.reportingFee?.crv) return <span className="text-zinc-400 text-xs">—</span>;
-        return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 border border-green-200">{row.reportingFee.crv}</span>;
-      }
+      cell: (row: any) => (
+        <CrvDocumentCell report={row} onOpenReceipt={openReceiptFromReport} />
+      ),
     },
     {
       key: "approval",
@@ -254,7 +255,7 @@ export function ReportsTab({ member }: ReportsTabProps) {
                 <FileDown className="h-3.5 w-3.5" /> Download
               </Button>
               <Button
-                onClick={() => triggerViewer(row.file, `${row.year}-report.pdf`)}
+                onClick={() => triggerViewer(row.file, getAttachmentFileName(`${row.year}-report`, row.file))}
                 variant="outline"
                 size="sm"
                 className="h-8 text-xs gap-1 text-blue-600 border-blue-100 hover:bg-blue-50"
@@ -472,19 +473,13 @@ export function ReportsTab({ member }: ReportsTabProps) {
         </form>
       </Modal>
 
-      {/* File Viewer Modal */}
-      {viewerOpen && (
-        <FileViewer
-          open={viewerOpen}
-          onClose={() => {
-            setViewerOpen(false);
-            setViewerUrl(null);
-            setViewerName(null);
-          }}
-          fileUrl={viewerUrl}
-          fileName={viewerName}
-        />
-      )}
+      <ReportDocumentModals
+        viewerFile={viewerFile}
+        onCloseViewer={() => setViewerFile(null)}
+        onOpenViewer={setViewerFile}
+        receiptFee={receiptFee}
+        onCloseReceipt={() => setReceiptFee(null)}
+      />
     </div>
   );
 }

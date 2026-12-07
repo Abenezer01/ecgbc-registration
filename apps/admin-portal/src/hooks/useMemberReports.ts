@@ -26,6 +26,11 @@ export interface Report {
     status?: string;
     currentActionState?: string;
     crv?: string;
+    note?: string;
+    paidAt?: string;
+    sentAt?: string;
+    createdAt?: string;
+    updatedAt?: string;
   };
 }
 

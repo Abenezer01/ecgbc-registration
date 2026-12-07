@@ -2,9 +2,8 @@ import React, { useState } from "react";
 import { DataTable, Button } from "@/components/ui";
 import { ReportingFee } from "../../hooks/useFinance";
 import { FeeStatusBadge } from "./FeeStatusBadge";
-import { ReceiptPreviewModal } from "./ReceiptPreviewModal";
-import { FileViewer } from "@/components/shared/FileViewer";
-import { fileUrl, getAttachmentFileName } from "@/lib/file-url";
+import { type ReceiptFeeData } from "./ReceiptPreviewModal";
+import { ReportDocumentModals, getFeeAttachmentFile, resolveReportCrv } from "./CrvDocumentCell";
 import { Send, CheckCircle, Receipt, FileText } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 import ActionStateDrawer from "@/components/action-state/ActionStateDrawer";
@@ -19,18 +18,12 @@ interface FeeTableProps {
 }
 
 export function FeeTable({ fees, isLoading, onSendClick, onPayClick, onVerifyClick, canManage = true }: FeeTableProps) {
-  const [receiptFee, setReceiptFee] = useState<ReportingFee | null>(null);
+  const [receiptFee, setReceiptFee] = useState<ReceiptFeeData | null>(null);
   const [viewerFile, setViewerFile] = useState<{ url: string; name: string } | null>(null);
 
   const openAttachment = (fee: ReportingFee) => {
-    if (!fee.report?.file) return;
-    const prefix = fee.crv || fee.report.crv
-      ? `CRV-${fee.crv || fee.report.crv}`
-      : `${fee.report.year || "report"}-attachment`;
-    setViewerFile({
-      url: fileUrl("report", fee.report.file),
-      name: getAttachmentFileName(prefix, fee.report.file),
-    });
+    const file = getFeeAttachmentFile(fee);
+    if (file) setViewerFile(file);
   };
 
   const columns = [
@@ -61,7 +54,7 @@ export function FeeTable({ fees, isLoading, onSendClick, onPayClick, onVerifyCli
               Bank Ref: {row.report.bankReference}
             </p>
           )}
-          {(row.crv || row.report?.crv) && (
+          {resolveReportCrv(row) && (
             <button
               type="button"
               onClick={(e) => {
@@ -71,7 +64,7 @@ export function FeeTable({ fees, isLoading, onSendClick, onPayClick, onVerifyCli
               title="View CRV Document"
               className="text-[10px] font-mono font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded px-1.5 py-0.5 inline-flex items-center gap-1 mt-1 transition-colors cursor-pointer"
             >
-              CRV: {row.crv || row.report?.crv}
+              CRV: {resolveReportCrv(row)}
             </button>
           )}
         </div>
@@ -95,7 +88,7 @@ export function FeeTable({ fees, isLoading, onSendClick, onPayClick, onVerifyCli
       key: "crvDocument",
       header: "CRV / Document",
       cell: (row: ReportingFee) => {
-        const crvNumber = row.crv || row.report?.crv;
+        const crvNumber = resolveReportCrv(row);
         const canViewReceipt = Boolean(
           crvNumber ||
             row.currentActionState === "PAID" ||
@@ -207,21 +200,12 @@ export function FeeTable({ fees, isLoading, onSendClick, onPayClick, onVerifyCli
     <>
       <DataTable columns={columns} data={fees} rowKey={(row) => row.id} />
 
-      <ReceiptPreviewModal
-        open={Boolean(receiptFee)}
-        onClose={() => setReceiptFee(null)}
-        fee={receiptFee}
-        onViewAttachment={(fee) => {
-          setReceiptFee(null);
-          openAttachment(fee);
-        }}
-      />
-
-      <FileViewer
-        open={Boolean(viewerFile)}
-        onClose={() => setViewerFile(null)}
-        fileUrl={viewerFile?.url || null}
-        fileName={viewerFile?.name || null}
+      <ReportDocumentModals
+        viewerFile={viewerFile}
+        onCloseViewer={() => setViewerFile(null)}
+        onOpenViewer={setViewerFile}
+        receiptFee={receiptFee}
+        onCloseReceipt={() => setReceiptFee(null)}
       />
     </>
   );

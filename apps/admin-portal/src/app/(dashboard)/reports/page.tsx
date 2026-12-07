@@ -7,8 +7,9 @@ import { DataTable, Button, Pagination, RowActions, presets, Input } from "@/com
 import { useAllReports, GlobalReport, useReportSummary } from "@/hooks/useAllReports";
 import { useReportRequests, useCreateReportRequest, useUpdateReportRequest, useDeleteReportRequest, ReportRequestData } from "@/hooks/useReportRequests";
 import { useGenerateMissingFees } from "@/hooks/useFeeRules";
-import { fileUrl } from "@/lib/file-url";
-import { FileViewer } from "@/components/shared/FileViewer";
+import { fileUrl, getAttachmentFileName } from "@/lib/file-url";
+import { ReceiptFeeData } from "@/components/finance/ReceiptPreviewModal";
+import { CrvDocumentCell, ReportDocumentModals, reportToReceiptFee } from "@/components/finance/CrvDocumentCell";
 import { Modal } from "@/components/ui/Modal";
 import { DateInput } from "@/components/ui";
 import { Label } from "@/components/ui/Label";
@@ -26,10 +27,9 @@ export default function ReportsPage() {
   // -- Summary State --
   const { data: summaryData, isLoading: summaryLoading } = useReportSummary();
 
-  // File Viewer states
-  const [viewerOpen, setViewerOpen] = useState(false);
-  const [viewerUrl, setViewerUrl] = useState<string | null>(null);
-  const [viewerName, setViewerName] = useState<string | null>(null);
+  // File Viewer & CRV Receipt states
+  const [viewerFile, setViewerFile] = useState<{ url: string; name: string } | null>(null);
+  const [receiptFee, setReceiptFee] = useState<ReceiptFeeData | null>(null);
 
   const handleDownload = (fileName: string, relativeUrl: string) => {
     const link = document.createElement("a");
@@ -41,10 +41,12 @@ export default function ReportsPage() {
   };
 
   const triggerViewer = (relativeUrl: string, name: string) => {
-    const fullUrl = fileUrl("report", relativeUrl);
-    setViewerUrl(fullUrl);
-    setViewerName(name);
-    setViewerOpen(true);
+    setViewerFile({ url: fileUrl("report", relativeUrl), name });
+  };
+
+  const openReceiptFromReport = (row: any) => {
+    const feeData = reportToReceiptFee(row);
+    if (feeData) setReceiptFee(feeData);
   };
 
   // -- Requests State --
@@ -209,10 +211,9 @@ export default function ReportsPage() {
     {
       key: "crv",
       header: "CRV",
-      cell: (row: GlobalReport) => {
-        if (!row.reportingFee?.crv) return <span className="text-zinc-400 text-xs">—</span>;
-        return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 border border-green-200">{row.reportingFee.crv}</span>;
-      }
+      cell: (row: GlobalReport) => (
+        <CrvDocumentCell report={row} onOpenReceipt={openReceiptFromReport} />
+      ),
     },
     {
       key: "file",
@@ -222,7 +223,7 @@ export default function ReportsPage() {
         return (
           <div className="flex items-center gap-2">
             <Button
-              onClick={() => triggerViewer(row.file!, `${row.year}-report.pdf`)}
+              onClick={() => triggerViewer(row.file!, getAttachmentFileName(`${row.year}-report`, row.file))}
               variant="outline"
               size="sm"
               className="h-8 text-xs gap-1 text-blue-600 border-blue-100 hover:bg-blue-50"
@@ -674,11 +675,12 @@ export default function ReportsPage() {
         </div>
       </Modal>
 
-      <FileViewer 
-        open={viewerOpen} 
-        onClose={() => setViewerOpen(false)} 
-        fileUrl={viewerUrl} 
-        fileName={viewerName} 
+      <ReportDocumentModals
+        viewerFile={viewerFile}
+        onCloseViewer={() => setViewerFile(null)}
+        onOpenViewer={setViewerFile}
+        receiptFee={receiptFee}
+        onCloseReceipt={() => setReceiptFee(null)}
       />
     </div>
   );

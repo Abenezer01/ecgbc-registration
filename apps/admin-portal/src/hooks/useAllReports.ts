@@ -17,7 +17,14 @@ export interface GlobalReport {
   member?: {
     id: string;
     name: string;
+    nameEn?: string;
     email: string;
+    certificateNo?: string;
+    city?: string;
+    region?: {
+      id: string;
+      description: string;
+    };
   };
   reportingFee?: {
     id: string;
@@ -26,6 +33,11 @@ export interface GlobalReport {
     status?: string;
     currentActionState?: string;
     crv?: string;
+    note?: string;
+    paidAt?: string;
+    sentAt?: string;
+    createdAt?: string;
+    updatedAt?: string;
   };
   reportRequest?: {
     id: string;

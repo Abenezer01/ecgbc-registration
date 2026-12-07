@@ -109,7 +109,7 @@ export const getReports = catchAsync(
         where: whereFilters,
         include: {
           status: true,
-          member: true,
+          member: { include: { region: { select: { id: true, description: true } } } },
           councilFellowship: true,
           reportingFee: true,
           reportRequest: { select: { id: true, title: true, year: true } },
