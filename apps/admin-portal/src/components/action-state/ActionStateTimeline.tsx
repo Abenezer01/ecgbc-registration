@@ -9,6 +9,15 @@ import {
   ACTION_STATE_MACHINES,
   type ActionStateEntity,
 } from "@/hooks/useActionStates";
+import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
+
+const ADVANCE_PERMISSION_BY_ENTITY: Record<string, string> = {
+  MEMBER: PERMISSIONS.MEMBER_ADVANCE_APPROVAL,
+  FELLOWSHIP: PERMISSIONS.FELLOWSHIP_ADVANCE_APPROVAL,
+  PAYMENT: PERMISSIONS.FINANCE_RECONCILE_PAYMENT,
+  INVOICE: PERMISSIONS.FINANCE_RECONCILE_PAYMENT,
+};
 
 const STATE_ICONS: Record<string, React.ReactNode> = {
   REGISTERED: <Clock className="h-4 w-4" />,
@@ -30,10 +39,14 @@ interface Props {
 }
 
 export default function ActionStateTimeline({ entityType, entityId, currentActionState }: Props) {
+  const { hasPermission } = useAuth();
   const { data: history = [], isLoading } = useActionStates(entityType, entityId);
   const { mutateAsync: advanceState, isPending } = useCreateActionState(entityType, entityId);
   const [showModal, setShowModal] = useState(false);
   const [note, setNote] = useState("");
+
+  const requiredPermission = ADVANCE_PERMISSION_BY_ENTITY[entityType];
+  const canAdvance = !requiredPermission || hasPermission(requiredPermission);
 
   const current = currentActionState || (history.length > 0 ? history[0].state : null);
   const nextState = current
@@ -65,7 +78,7 @@ export default function ActionStateTimeline({ entityType, entityId, currentActio
             <span className="text-xs text-zinc-400">-</span>
           )}
         </div>
-        {nextState && (
+        {nextState && canAdvance && (
           <button
             onClick={() => setShowModal(true)}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors"

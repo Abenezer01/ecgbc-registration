@@ -75,13 +75,14 @@ export function useNameReservation() {
     },
   });
 
-  const useReservations = () => {
+  const useReservations = (enabled = true) => {
     return useQuery({
       queryKey: ["name-reservations"],
       queryFn: async () => {
         const response = await api.get("/name-reservations");
         return (response.data as any).data.reservations as NameReservation[];
       },
+      enabled,
     });
   };
 

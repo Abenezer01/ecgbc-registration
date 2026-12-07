@@ -5,26 +5,14 @@ import { useParams, useRouter } from "next/navigation";
 import { Building2, Users, FileText, Phone, User, Globe } from "lucide-react";
 import { Card, CardContent, Button } from "@/components/ui";
 import { useFellowship } from "@/hooks/useFellowships";
-import { useAuth } from "@/hooks/useAuth";
 import ActionStateDrawer from "@/components/action-state/ActionStateDrawer";
+import { useFellowshipTabs } from "../../components/useFellowshipTabs";
 
 export default function FellowshipOverviewPage() {
   const { id } = useParams() as { id: string };
   const router = useRouter();
   const { data: fellowship, isLoading } = useFellowship(id);
-  const { hasPermission } = useAuth();
-
-  const canViewReports = hasPermission("view_report") || hasPermission("view_member");
-  const canManageUsers = hasPermission("view_church_user") || hasPermission("view_member");
-
-  const tabs = [
-    { id: "overview", label: "Overview", icon: <User />, path: `/fellowships/${id}/overview` },
-    { id: "members", label: "Members", icon: <Building2 />, path: `/fellowships/${id}/members` },
-    { id: "reports", label: "Reports", icon: <FileText />, path: `/fellowships/${id}/reports`, visible: canViewReports },
-    { id: "users", label: "Fellowship Users", icon: <Users />, path: `/fellowships/${id}/users`, visible: canManageUsers },
-  ];
-
-  const visibleTabs = tabs.filter(tab => tab.visible !== false);
+  const { visibleTabs } = useFellowshipTabs(id);
   const currentPath = `/fellowships/${id}/overview`;
 
   if (isLoading) {

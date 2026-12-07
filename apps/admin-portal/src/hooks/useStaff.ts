@@ -1,7 +1,9 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import toast from "react-hot-toast";
 import api from "@/lib/api";
 import { buildQueryString } from "@/lib/query-builder";
 import { extractData, extractPaginatedData } from "@/lib/response-parser";
+import type { Permission, StaffPermissionOverride } from "@/types";
 
 export interface StaffFilters {
   page?: number;
@@ -41,25 +43,25 @@ export function useStaffDetail(id: string) {
   });
 }
 
-export function useStaffStats(id: string) {
+export function useStaffStats(id: string, enabled = true) {
   return useQuery({
     queryKey: ["staff", id, "stats"],
     queryFn: async () => {
       const res = await api.get(`/staff/${id}/stats`);
       return extractData(res);
     },
-    enabled: !!id,
+    enabled: !!id && enabled,
   });
 }
 
-export function useStaffLogs(id: string, page = 1, limit = 20) {
+export function useStaffLogs(id: string, page = 1, limit = 20, enabled = true) {
   return useQuery({
     queryKey: ["staff", id, "logs", page, limit],
     queryFn: async () => {
       const res = await api.get(`/staff/${id}/logs?page=${page}&limit=${limit}`);
       return extractData(res);
     },
-    enabled: !!id,
+    enabled: !!id && enabled,
   });
 }
 
@@ -151,6 +153,54 @@ export function useRemoveFellowship() {
       qc.invalidateQueries({ queryKey: ["staff", variables.staffId, "fellowships"] });
       qc.invalidateQueries({ queryKey: ["staff", variables.staffId] });
       qc.invalidateQueries({ queryKey: ["staff"] });
+    },
+  });
+}
+
+export function useStaffPermissions(staffId: string) {
+  return useQuery({
+    queryKey: ["staff", staffId, "permissions"],
+    queryFn: async () => {
+      const res = await api.get(`/staff/${staffId}/permissions`);
+      return extractData(res) as {
+        staffId: string;
+        role: { id: string; name: string; type?: { value?: string; description?: string } } | null;
+        basePermissions: Permission[];
+        permissionOverrides: StaffPermissionOverride[];
+        effectivePermissions: string[];
+        allowedMemberTypes: string[] | null;
+      };
+    },
+    enabled: !!staffId,
+  });
+}
+
+export function useUpdateStaffPermissions() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      staffId,
+      overrides,
+      allowedMemberTypes,
+    }: {
+      staffId: string;
+      overrides?: Array<{ permissionId: string; effect: "GRANT" | "DENY"; reason?: string }>;
+      allowedMemberTypes?: string[] | null;
+    }) => {
+      const res = await api.put(`/staff/${staffId}/permissions`, {
+        overrides,
+        allowedMemberTypes,
+      });
+      return extractData(res);
+    },
+    onSuccess: (_, variables) => {
+      qc.invalidateQueries({ queryKey: ["staff", variables.staffId, "permissions"] });
+      qc.invalidateQueries({ queryKey: ["staff", variables.staffId] });
+      qc.invalidateQueries({ queryKey: ["staff"] });
+      toast.success("Staff permission overrides saved");
+    },
+    onError: (err: any) => {
+      toast.error(err?.response?.data?.message || "Failed to update staff permissions");
     },
   });
 }

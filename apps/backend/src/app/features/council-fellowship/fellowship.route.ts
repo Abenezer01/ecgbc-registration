@@ -5,7 +5,12 @@ import * as StaffAuthMiddleware from "../auth/middlewares/auth.middleware";
 import * as Permissions from "../permission/enums/permission.enum";
 import { createFellowshipValidator } from "./validators/create-fellowship.validator";
 import { editFellowshipValidator } from "./validators/edit-fellowship.validator";
-import { multerConfig, RESOURCES, DESTINANTIONS, FILTERS } from "../../config/multer.config";
+import {
+  multerConfig,
+  RESOURCES,
+  DESTINANTIONS,
+  FILTERS,
+} from "../../config/multer.config";
 
 const upload = multerConfig(
   RESOURCES.FILE,
@@ -19,7 +24,9 @@ router
   .route("/")
   .post(
     StaffAuthMiddleware.verifyStaff,
-    StaffAuthMiddleware.restrictStaff(Permissions.CouncilFellowship.COUNCIL_FELLOWSHIP_ADD),
+    StaffAuthMiddleware.restrictStaff(
+      Permissions.CouncilFellowship.COUNCIL_FELLOWSHIP_CREATE
+    ),
     upload.array("files"),
     createFellowshipValidator,
     RoleController.createFellowship
@@ -29,23 +36,28 @@ router
   .route("/:id")
   .get(
     StaffAuthMiddleware.verifyStaff,
-    StaffAuthMiddleware.restrictStaff(Permissions.CouncilFellowship.COUNCIL_FELLOWSHIP_VIEW),
+    StaffAuthMiddleware.restrictStaff(
+      Permissions.CouncilFellowship.COUNCIL_FELLOWSHIP_VIEW
+    ),
     RoleController.getFellowship
   )
   .patch(
     StaffAuthMiddleware.verifyStaff,
-    StaffAuthMiddleware.restrictStaff(Permissions.CouncilFellowship.COUNCIL_FELLOWSHIP_CHANGE),
+    StaffAuthMiddleware.restrictStaff(
+      Permissions.CouncilFellowship.COUNCIL_FELLOWSHIP_UPDATE
+    ),
     upload.array("files"),
     editFellowshipValidator,
     RoleController.updateFellowship
   );
 
-
 // Toggle fellowship board member active/inactive status
 router.patch(
-  '/:fellowshipId/board-members/:boardMemberId/toggle-status',
+  "/:fellowshipId/board-members/:boardMemberId/toggle-status",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.CouncilFellowship.COUNCIL_FELLOWSHIP_CHANGE),
+  StaffAuthMiddleware.restrictStaff(
+    Permissions.CouncilFellowship.COUNCIL_FELLOWSHIP_UPDATE
+  ),
   RoleController.toggleFellowshipBoardMemberStatus
 );
 

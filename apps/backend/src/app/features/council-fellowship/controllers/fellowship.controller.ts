@@ -52,10 +52,7 @@ export const getFellowship = catchAsync(
 
 export const createFellowship = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
-    // Only admins can create fellowships to avoid out-of-scope creations for scoped users
-    if (!(req as any).isAdminRole) {
-      return next(new AppError("Access denied: Only admins can create fellowships", 403));
-    }
+    // Route already enforces fellowship.create; non-admin creators get auto-linked below if needed
 
     let {
       name,

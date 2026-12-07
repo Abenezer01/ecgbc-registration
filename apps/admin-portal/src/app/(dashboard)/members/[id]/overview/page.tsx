@@ -12,11 +12,11 @@ import {
   Drawer, RowActions, presets, PhoneInput,
 } from "@/components/ui";
 import { useMember, useUpdateMember } from "@/hooks/useMembers";
-import { useAuth } from "@/hooks/useAuth";
 import { useDocumentCompleteness } from "@/hooks/useDocumentCompleteness";
 import { useDataLookups } from "@/hooks/useDataLookups";
 import { useApi } from "@/lib/useApi";
 import ActionStateDrawer from "@/components/action-state/ActionStateDrawer";
+import { useMemberProfileTabs } from "../../components/useMemberProfileTabs";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -50,7 +50,6 @@ export default function OverviewPage() {
 
   const { data: member, isLoading }       = useMember(id);
   const { data: documentCompleteness }    = useDocumentCompleteness(id);
-  const { hasPermission }                 = useAuth();
   const { data: lookups = [] }            = useDataLookups();
   const { mutateAsync: updateMember, isPending: saving } = useUpdateMember();
   const { patch } = useApi();
@@ -61,25 +60,13 @@ export default function OverviewPage() {
   const [formError, setFormError]   = useState<string | null>(null);
 
   // ── permissions ────────────────────────────────────────────────────────────
-  const canViewFiles   = hasPermission("view_file")          || hasPermission("view_member");
-  const canViewReports = hasPermission("view_report")        || hasPermission("view_member_reports") || hasPermission("view_member");
-  const canViewBoard   = hasPermission("view_member_board")  || hasPermission("view_member");
-  const canManageUsers = hasPermission("view_church_user")   || hasPermission("view_member");
-  const canDeactivate  = hasPermission("deactivate_member")  || hasPermission("delete_member");
-  const canEdit        = hasPermission("change_member");
+  const {
+    visibleTabs,
+    canViewBoard,
+    canManageBoard,
+  } = useMemberProfileTabs(id);
 
   const titleOptions = lookups.filter((l) => l.type === "board_title");
-
-  const tabs = [
-    { id: "overview",     label: "Overview",    icon: <User />,        path: `/members/${id}/overview` },
-    { id: "reports",      label: "Reports",      icon: <FileText />,    path: `/members/${id}/reports`,      visible: canViewReports },
-    { id: "documents",    label: "Documents",    icon: <FolderOpen />,  path: `/members/${id}/documents`,    visible: canViewFiles },
-    { id: "church-users", label: "Church Users", icon: <Users />,       path: `/members/${id}/church-users`, visible: canManageUsers },
-    { id: "history", label: "History", icon: <History />, path: `/members/${id}/history` },
-    { id: "lineage", label: "Lineage", icon: <GitFork />, path: `/members/${id}/lineage` },
-    { id: "settings",     label: "Settings",     icon: <ShieldAlert />, path: `/members/${id}/settings`,     visible: canDeactivate },
-  ];
-  const visibleTabs = tabs.filter((t) => t.visible !== false);
   const currentPath = `/members/${id}/overview`;
 
   const boardMembers: BoardMemberRow[] = (member as any)?.boardMembers || [];
@@ -267,7 +254,7 @@ export default function OverviewPage() {
                 <span className="ml-1 text-xs font-normal text-zinc-400">({boardMembers.length})</span>
               )}
             </h3>
-            {canEdit && (
+            {canManageBoard && (
               <Button variant="outline" size="sm" onClick={openAdd} className="h-7 px-3 text-xs gap-1">
                 <Plus className="h-3.5 w-3.5" /> Add Member
               </Button>
@@ -305,7 +292,7 @@ export default function OverviewPage() {
                       {bm.phoneNumber || "No phone provided"}
                     </p>
                   </div>
-                  {canEdit && (
+                  {canManageBoard && (
                     <RowActions
                       className="opacity-0 group-hover:opacity-100 transition-opacity flex-col"
                       actions={[
@@ -314,13 +301,13 @@ export default function OverviewPage() {
                           icon: ShieldAlert,
                           label: bm.isActive ? "Deactivate" : "Activate",
                           onClick: () => handleToggleStatus(bm.id),
-                          allowed: canEdit,
+                          allowed: canManageBoard,
                           disabled: saving,
                         },
-                        presets.edit({ onClick: () => openEdit(bm), allowed: canEdit, disabled: saving }),
+                        presets.edit({ onClick: () => openEdit(bm), allowed: canManageBoard, disabled: saving }),
                         presets.delete({
                           onClick: () => handleDelete(bm.id),
-                          allowed: canEdit,
+                          allowed: canManageBoard,
                           confirm: "Remove this board member?",
                           disabled: saving,
                         }),
@@ -340,7 +327,7 @@ export default function OverviewPage() {
           {boardMembers.length === 0 && (
             <div className="text-center py-12 rounded-2xl border border-dashed border-zinc-200 dark:border-zinc-800">
               <p className="text-zinc-500 text-sm">No board members yet.</p>
-              {canEdit && (
+              {canManageBoard && (
                 <button
                   onClick={openAdd}
                   className="mt-3 text-sm text-blue-600 dark:text-blue-400 hover:underline"

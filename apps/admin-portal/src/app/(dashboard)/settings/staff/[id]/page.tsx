@@ -4,17 +4,22 @@ import React, { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, User, Mail, Phone, Calendar, CheckCircle, Clock, Shield, PlusCircle, FileText, Settings, UserPlus, Building2 } from "lucide-react";
 import { useStaffDetail, useStaffStats, useStaffLogs } from "@/hooks/useStaff";
+import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
 import { Card, CardHeader, CardTitle, CardContent, Button, Badge } from "@/components/ui";
+import { StaffAccessCard } from "../components/StaffAccessCard";
 
 export default function StaffDetailReviewPage() {
   const params = useParams();
   const router = useRouter();
   const id = params.id as string;
   const [page, setPage] = useState(1);
+  const { hasPermission } = useAuth();
+  const canViewActivity = hasPermission(PERMISSIONS.STAFF_VIEW_ACTIVITY);
 
   const { data: staff, isLoading: isStaffLoading } = useStaffDetail(id);
-  const { data: stats, isLoading: isStatsLoading } = useStaffStats(id);
-  const { data: logsData, isLoading: isLogsLoading } = useStaffLogs(id, page, 20);
+  const { data: stats, isLoading: isStatsLoading } = useStaffStats(id, canViewActivity);
+  const { data: logsData, isLoading: isLogsLoading } = useStaffLogs(id, page, 20, canViewActivity);
 
   if (isStaffLoading) {
     return <div className="p-8 text-center text-zinc-500">Loading staff details...</div>;
@@ -70,10 +75,12 @@ export default function StaffDetailReviewPage() {
                 )}
               </div>
               <CardTitle className="text-xl">{staff.firstName} {staff.lastName}</CardTitle>
-              <p className="text-sm font-medium text-blue-600 dark:text-blue-400">{staff.role?.type}</p>
+              <p className="text-sm font-medium text-blue-600 dark:text-blue-400">
+                {staff.role?.name || staff.role?.type?.description || "Staff"}
+              </p>
               <div className="pt-2">
-                <Badge variant={staff.state?.codeName === "ACTIVE" ? "success" : "secondary"}>
-                  {staff.state?.name || "ACTIVE"}
+                <Badge variant={staff.state?.value === "object_state_inactive" ? "secondary" : "success"}>
+                  {staff.state?.description || "Active"}
                 </Badge>
               </div>
             </CardHeader>
@@ -125,6 +132,7 @@ export default function StaffDetailReviewPage() {
         {/* Right Column: Stats & Logs */}
         <div className="lg:col-span-3 space-y-6">
           {/* Statistics */}
+          {canViewActivity && (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <Card>
               <CardContent className="p-5 flex flex-col items-center justify-center text-center space-y-2">
@@ -171,8 +179,13 @@ export default function StaffDetailReviewPage() {
               </CardContent>
             </Card>
           </div>
+          )}
+
+          {/* Effective Permissions & Scope Overrides */}
+          <StaffAccessCard staffId={id} />
 
           {/* Activity Logs Timeline */}
+          {canViewActivity && (
           <Card>
             <CardHeader className="border-b border-zinc-100 dark:border-zinc-800 pb-4">
               <CardTitle className="flex items-center justify-between">
@@ -241,6 +254,7 @@ export default function StaffDetailReviewPage() {
               </div>
             )}
           </Card>
+          )}
         </div>
       </div>
     </div>

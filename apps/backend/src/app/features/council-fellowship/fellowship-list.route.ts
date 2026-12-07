@@ -9,7 +9,15 @@ const router = express.Router();
 router.get(
   "/",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.CouncilFellowship.COUNCIL_FELLOWSHIP_VIEW),
+  StaffAuthMiddleware.restrictAnyStaff([
+    Permissions.CouncilFellowship.COUNCIL_FELLOWSHIP_VIEW,
+    Permissions.MemberPermission.MEMBER_VIEW,
+    Permissions.MemberPermission.MEMBER_CREATE,
+    Permissions.MemberPermission.MEMBER_TRANSFER,
+    Permissions.StaffPermission.STAFF_ASSIGN_FELLOWSHIPS,
+    Permissions.FinancePermission.FINANCE_VIEW_FEES,
+    Permissions.FinancePermission.FINANCE_VIEW_SUMMARY,
+  ]),
   FellowshipListController.getFellowshipList
 );
 

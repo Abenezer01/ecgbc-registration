@@ -6,6 +6,7 @@ import { Badge, DataTable, Button, DateInput, Modal, ModalFooter, FormField, Inp
 import { useMemberReports, useCreateMemberReport, useUpdateMemberReport, useDeleteMemberReport } from "@/hooks/useMemberReports";
 import { usePaymentMethods, useVerifyPayment } from "@/hooks/useFinance";
 import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
 import { fileUrl, getAttachmentFileName } from "@/lib/file-url";
 import { ReceiptFeeData } from "@/components/finance/ReceiptPreviewModal";
 import { CrvDocumentCell, ReportDocumentModals, reportToReceiptFee } from "@/components/finance/CrvDocumentCell";
@@ -72,9 +73,9 @@ export function ReportsTab({ member }: ReportsTabProps) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bankReference, bankSuffix]);
 
-  const canAdd = hasPermission("add_report") || hasPermission("member_change");
-  const canEdit = hasPermission("change_report") || hasPermission("member_change");
-  const canDelete = hasPermission("delete_report") || hasPermission("member_change");
+  const canAdd = hasPermission(PERMISSIONS.REPORT_CREATE);
+  const canEdit = hasPermission(PERMISSIONS.REPORT_UPDATE);
+  const canDelete = hasPermission(PERMISSIONS.REPORT_DELETE);
 
   const resetForm = () => {
     setYear("");

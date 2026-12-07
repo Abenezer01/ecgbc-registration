@@ -4,7 +4,7 @@ import readXlsxFile from "read-excel-file/node";
 import prisma from "../../app/config/db.config";
 import { RoleType } from "../../app/features/role/enums/role-type.enum";
 import { Permission, Role } from "@prisma/client";
-import { RolePermission } from "../../app/features/permission/enums/permission.enum";
+import { LEGACY_PERMISSION_MIGRATION_MAP } from "../../app/features/permission/permission.registry";
 
 type XLSXData = Array<[string, string,string,string]>;
 interface NewRolePermission {
@@ -38,37 +38,21 @@ const permissions = await prisma.permission.findMany()
     })) as unknown as Role;
 
     for (const row of data.slice(1)) {
-        const permission = permissions.find(
-          (permission) => permission.codeName === row[0]
-        );
-        if (row[1] === "✔️") {
-         
-          
-            rolePermissions.push(
-            {
-                roleId:ownerRole.id,
-                permissionId:permission?.id!
-            }
-          );
+        const legacyCode = row[0];
+        const targetCodes = LEGACY_PERMISSION_MIGRATION_MAP[legacyCode] || [legacyCode];
+        const matchedPerms = permissions.filter((p) => targetCodes.includes(p.codeName));
+
+        for (const permission of matchedPerms) {
+          if (row[1] === "✔️" && ownerRole) {
+            rolePermissions.push({ roleId: ownerRole.id, permissionId: permission.id });
+          }
+          if (row[2] === "✔️" && adminRole) {
+            rolePermissions.push({ roleId: adminRole.id, permissionId: permission.id });
+          }
+          if (row[3] === "✔️" && lookAdminRole) {
+            rolePermissions.push({ roleId: lookAdminRole.id, permissionId: permission.id });
+          }
         }
-  
-        if (row[2] === "✔️") {
-          rolePermissions.push(
-            {
-                roleId:adminRole.id,
-                permissionId:permission?.id!
-            }
-          );
-        }
-        if (row[3] === "✔️") {
-          rolePermissions.push(
-            {
-                roleId:lookAdminRole.id,
-                permissionId:permission?.id!
-            }
-          );
-        }
-      
       }
   
       await Promise.all(

@@ -3,24 +3,29 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, X, LayoutDashboard, Users, Building2, Database, LogOut, Settings, Sun, Moon, History } from "lucide-react";
+import { Menu, X, LayoutDashboard, Users, Building2, Database, LogOut, Settings, Sun, Moon, History, FileSignature, FileText, DollarSign, ShieldAlert } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useTheme } from "@/context/ThemeContext";
 import { Avatar } from "@/components/ui";
+import { PERMISSIONS } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
 
 const NAV_ITEMS = [
-  { name: "Dashboard",    href: "/dashboard",   icon: LayoutDashboard },
-  { name: "Members",      href: "/members",      icon: Users },
-  { name: "Fellowships",  href: "/fellowships",  icon: Building2 },
-  { name: "Master Data",href: "/lookup",       icon: Database, permission: "view_lookup" },
-  { name: "Activity Logs",href: "/logs",         icon: History,  permission: "view_logs" },
-  { name: "Settings",     href: "/settings",     icon: Settings },
+  { name: "Dashboard",     href: "/dashboard",        icon: LayoutDashboard, permissions: [PERMISSIONS.DASHBOARD_VIEW] },
+  { name: "Applications",  href: "/applications",     icon: FileSignature,   permissions: [PERMISSIONS.APPLICATION_VIEW, PERMISSIONS.CLOSURE_REQUEST_VIEW] },
+  { name: "Members",       href: "/members",          icon: Users,           permissions: [PERMISSIONS.MEMBER_VIEW] },
+  { name: "Fellowships",   href: "/fellowships",      icon: Building2,       permissions: [PERMISSIONS.FELLOWSHIP_VIEW] },
+  { name: "Reports",       href: "/reports",          icon: FileText,        permissions: [PERMISSIONS.REPORT_VIEW, PERMISSIONS.REPORT_REQUEST_VIEW] },
+  { name: "Finance",       href: "/finance",          icon: DollarSign,      permissions: [PERMISSIONS.FINANCE_VIEW_SUMMARY, PERMISSIONS.FINANCE_VIEW_FEES] },
+  { name: "Master Data",   href: "/lookup",           icon: Database,        permissions: [PERMISSIONS.LOOKUP_VIEW] },
+  { name: "Activity Logs", href: "/logs",             icon: History,         permissions: [PERMISSIONS.LOG_VIEW] },
+  { name: "Name Check",    href: "/name-reservation", icon: ShieldAlert,     permissions: [PERMISSIONS.NAME_RESERVATION_VIEW] },
+  { name: "Settings",      href: "/settings",         icon: Settings },
 ];
 
 export function Topbar() {
-  const { staff, logout, hasPermission } = useAuth();
+  const { staff, logout, hasAnyPermission } = useAuth();
   const { resolvedTheme, setTheme } = useTheme();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -97,7 +102,7 @@ export function Topbar() {
               <nav className="flex-1 py-4 px-3 space-y-0.5 overflow-y-auto">
                 <p className="px-2 mb-2 text-[10px] font-semibold uppercase tracking-widest text-zinc-400 dark:text-zinc-600">Menu</p>
                 {NAV_ITEMS.map((item) => {
-                  if ((item as any).permission && !hasPermission((item as any).permission)) return null;
+                  if (item.permissions && !hasAnyPermission(item.permissions)) return null;
                   const isActive = item.href === "/dashboard" ? pathname === "/dashboard" : pathname.startsWith(item.href);
                   const Icon = item.icon;
                   return (

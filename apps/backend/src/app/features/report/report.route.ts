@@ -9,7 +9,6 @@ import {
   createFellowshipReportValidator,
 } from "./validators/create-report.validator";
 import { updateMemberReportValidator } from "./validators/update-report.validator";
-// import { editMemberValidator } from "./validators/edit-report.validator";
 
 const router = express.Router();
 
@@ -17,7 +16,7 @@ router
   .route("/summary")
   .get(
     StaffAuthMiddleware.verifyStaff,
-    StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_VIEW),
+    StaffAuthMiddleware.restrictStaff(Permissions.ReportPermission.REPORT_VIEW),
     ReportFilter.getReports,
     ReportController.getReportSummary
   );
@@ -26,17 +25,16 @@ router
   .route("/")
   .get(
     StaffAuthMiddleware.verifyStaff,
-    StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_VIEW),
+    StaffAuthMiddleware.restrictStaff(Permissions.ReportPermission.REPORT_VIEW),
     ReportFilter.getReports,
     ReportController.getReports
   );
+
 router
   .route("/member")
   .post(
     StaffAuthMiddleware.verifyStaff,
-    StaffAuthMiddleware.restrictStaff(
-      Permissions.MemberPermission.MEMBER_CHANGE
-    ),
+    StaffAuthMiddleware.restrictStaff(Permissions.ReportPermission.REPORT_CREATE),
     ReportController.uploadReport.pre,
     ReportController.uploadReport.post,
     createMemberReportValidator,
@@ -44,45 +42,51 @@ router
   )
   .patch(
     StaffAuthMiddleware.verifyStaff,
-    StaffAuthMiddleware.restrictStaff(
-      Permissions.MemberPermission.MEMBER_CHANGE
-    ),
+    StaffAuthMiddleware.restrictStaff(Permissions.ReportPermission.REPORT_UPDATE),
     ReportController.uploadReport.pre,
     ReportController.uploadReport.post,
     updateMemberReportValidator,
     ReportController.updateMemberReport
   );
-  router
+
+router
   .route("/member/:id")
-  .delete(StaffAuthMiddleware.verifyStaff, StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_DELETE),ReportController.deleteReport)
-  ;
+  .delete(
+    StaffAuthMiddleware.verifyStaff,
+    StaffAuthMiddleware.restrictStaff(Permissions.ReportPermission.REPORT_DELETE),
+    ReportController.deleteReport
+  );
+
 router
   .route("/fellowship")
   .post(
     StaffAuthMiddleware.verifyStaff,
-    StaffAuthMiddleware.restrictStaff(
-      Permissions.MemberPermission.MEMBER_CHANGE
-    ),
+    StaffAuthMiddleware.restrictStaff(Permissions.ReportPermission.REPORT_CREATE),
     ReportController.uploadReport.pre,
     ReportController.uploadReport.post,
     createFellowshipReportValidator,
     ReportController.createFellowshipReport
   );
+
 router
   .route("/fellowship/:id")
   .delete(
     StaffAuthMiddleware.verifyStaff,
-    StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_DELETE),
+    StaffAuthMiddleware.restrictStaff(Permissions.ReportPermission.REPORT_DELETE),
     ReportController.deleteReport
   );
+
 router
   .route("/:id")
   .get(
     StaffAuthMiddleware.verifyStaff,
-    StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_VIEW),
+    StaffAuthMiddleware.restrictStaff(Permissions.ReportPermission.REPORT_VIEW),
     ReportController.getReport
   )
-  .delete(StaffAuthMiddleware.verifyStaff, StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_DELETE),ReportController.deleteReport)
-  ;
+  .delete(
+    StaffAuthMiddleware.verifyStaff,
+    StaffAuthMiddleware.restrictStaff(Permissions.ReportPermission.REPORT_DELETE),
+    ReportController.deleteReport
+  );
 
 export default router;

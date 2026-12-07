@@ -76,18 +76,18 @@ export const seedStaff = async (): Promise<any>=>{
      });
      const neededCodes = [
        MemberPermission.MEMBER_VIEW,
-       MemberPermission.MEMBER_ADD,
-       MemberPermission.MEMBER_CHANGE,
-       MemberPermission.MEMBER_DELETE,
-       MemberPermission.MEMBER_DEACTIVATE,
+       MemberPermission.MEMBER_CREATE,
+       MemberPermission.MEMBER_UPDATE_PROFILE,
+       MemberPermission.MEMBER_HARD_DELETE,
+       MemberPermission.MEMBER_DEACTIVATE, MemberPermission.MEMBER_VIEW_INACTIVE,
        CouncilFellowship.COUNCIL_FELLOWSHIP_VIEW,
        ReportPermission.REPORT_VIEW,
-       ReportPermission.REPORT_ADD,
-       ReportPermission.REPORT_CHANGE,
+       ReportPermission.REPORT_CREATE,
+       ReportPermission.REPORT_UPDATE,
        ReportPermission.REPORT_DELETE,
        FilePermission.FILE_VIEW,
-       FilePermission.FILE_ADD,
-       FilePermission.FILE_CHANGE,
+       FilePermission.FILE_UPLOAD,
+       FilePermission.FILE_UPDATE,
        FilePermission.FILE_DELETE,
      ];
      const existingCodes = new Set((adminWithPerms?.permissions || []).map(p => p.codeName));
@@ -173,8 +173,8 @@ export const seedStaff = async (): Promise<any>=>{
      // Ensure Staff role has only the needed permissions
      const staffNeededPerms = [
        MemberPermission.MEMBER_VIEW,
-       MemberPermission.MEMBER_ADD,
-       MemberPermission.MEMBER_CHANGE,
+       MemberPermission.MEMBER_CREATE,
+       MemberPermission.MEMBER_UPDATE_PROFILE,
        CouncilFellowship.COUNCIL_FELLOWSHIP_VIEW,
        // Intentionally exclude MEMBER_DEACTIVATE, MEMBER_DELETE
      ];

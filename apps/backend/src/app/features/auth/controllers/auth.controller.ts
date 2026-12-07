@@ -11,9 +11,9 @@ import {
   MemberType,
 } from "../../data-lookup/enums/data-lookup.enum";
 import { getWeekRange } from "../../../shared/helpers/week.helper";
-import { MemberPermission } from "../../permission/enums/permission.enum";
 import { RoleType } from "../../role/enums/role-type.enum";
 import { sendSuccessResponse } from "../../../shared/helpers/response.helper";
+import { resolveStaffAccess } from "../services/rbac.service";
 
 const env = cleanEnv(process.env, {
   JWT_ACCESS_SECRET_KEY: str(),
@@ -24,127 +24,41 @@ const env = cleanEnv(process.env, {
 
 export const getAuthenticatedStaff = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
-    let staff = await prisma.staff.findFirst({
-      where: { id: (req as any).staff?.id }, // narrow cast to accommodate Request augmentation
-      include: {
-        role: {
-          include: {
-            type: true,
-            permissions: {
-              select: {
-                id: true,
-                codeName: true,
-              },
-            },
-          },
-        },
-      },
-    });
+    const staffId = (req as any).staff?.id;
+    const access = staffId ? await resolveStaffAccess(staffId) : null;
 
-    // Strip MEMBER_DEACTIVATE for Ephrem in response so UI hides deactivate/restore
-    if (staff?.email?.toLowerCase() === "ephibillioner@gmail.com") {
-      staff.role.permissions = staff.role.permissions.filter(
-        (p: any) => p.codeName !== MemberPermission.MEMBER_DEACTIVATE
-      );
+    if (!access) {
+      return next(new AppError("Staff session is invalid", 401));
     }
 
-    // Gezu must be strictly read-only in UI and API checks
-    if (staff?.email?.toLowerCase() === "gezuabiy@gmail.com") {
-      staff.role.permissions = staff.role.permissions.filter((p: any) =>
-        String(p.codeName || "").startsWith("view_")
-      );
-    }
-
-    // Include RBAC information for frontend filtering
-    const rbac = (req as any).rbac;
-
-    sendSuccessResponse(res, { staff, rbac });
+    const { password: _pw, ...safeStaff } = access.staff;
+    sendSuccessResponse(res, { staff: safeStaff, rbac: access.rbac });
   }
 );
 export const loginStaff = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
     const { email, password } = req.body;
 
-    let staff = await prisma.staff.findFirst({
+    const rawStaff = await prisma.staff.findFirst({
       where: { email: email, state: { value: CommonObjectState.ACTIVE } },
-      include: {
-        role: {
-          include: {
-            type: true,
-            permissions: {
-              select: {
-                id: true,
-                codeName: true,
-              },
-            },
-          },
-        },
-        state: true,
-      },
+      select: { id: true, password: true },
     });
-    if (!staff) {
+    if (!rawStaff) {
       return next(new AppError("Invalid email or password", 401));
     }
 
-    // Strip MEMBER_DEACTIVATE for Ephrem in response so UI hides deactivate/restore
-    if (staff.email?.toLowerCase() === "ephibillioner@gmail.com") {
-      staff.role.permissions = staff.role.permissions.filter(
-        (p: any) => p.codeName !== MemberPermission.MEMBER_DEACTIVATE
-      );
-    }
-
-    // Gezu must be strictly read-only in UI and API checks
-    if (staff.email?.toLowerCase() === "gezuabiy@gmail.com") {
-      staff.role.permissions = staff.role.permissions.filter((p: any) =>
-        String(p.codeName || "").startsWith("view_")
-      );
-    }
-
-    //Check Password
-    const isMatch = await bcrypt.compare(password, staff.password!);
+    const isMatch = await bcrypt.compare(password, rawStaff.password!);
     if (!isMatch) {
       return next(new AppError("Invalid email or password", 401));
     }
 
-    // Build RBAC scope for frontend filtering
-    let rbac: any = null;
-    const isAdmin = staff.role.type?.value === RoleType.OWNER;
-    if (!isAdmin) {
-      rbac = {};
-
-      // Fellowships scope via junction table
-      try {
-        const links = await (prisma as any).staffFellowship.findMany({
-          where: { staffId: staff.id },
-          select: { fellowshipId: true },
-        });
-        rbac.allowedFellowshipIds = (links as Array<{ fellowshipId: string }>).map((l) => l.fellowshipId);
-      } catch (_) {
-        rbac.allowedFellowshipIds = [];
-      }
-
-      // Active-only if staff lacks deactivate permission
-      const permissionCodes = staff.role.permissions.map((p) => p.codeName);
-      rbac.activeOnly = !permissionCodes.includes(MemberPermission.MEMBER_DEACTIVATE);
-
-      // Entity type constraints for specific scoped staff
-      const email = staff.email.toLowerCase();
-      if (email === "ephibillioner@gmail.com") {
-        rbac.allowedTypeValues = [MemberType.MINISTRY, MemberType.CHURCH];
-      }
-      if (email === "abateabinet94@gmail.com") {
-        rbac.allowedTypeValues = [MemberType.MINISTRY, MemberType.CHURCH];
-      }
-      if (email === "kiyagudina07@gmail.com") {
-        rbac.allowedTypeValues = [MemberType.MINISTRY, MemberType.CHURCH];
-      }
-      if (email === "mehirit2067@gmail.com") {
-        rbac.allowedTypeValues = [MemberType.MINISTRY, MemberType.CHURCH];
-      }
-      if (email === "gezuabiy@gmail.com") {
-        rbac.allowedTypeValues = [MemberType.MINISTRY, MemberType.CHURCH];
-      }
+    const access = await resolveStaffAccess(rawStaff.id);
+    if (!access) {
+      return next(new AppError("Invalid email or password", 401));
     }
+
+    const { password: _pw, ...staff } = access.staff;
+    const rbac = access.rbac;
 
     //Return jsonwebtoken :to login the user
     const payload = {

@@ -9,6 +9,8 @@ import { sendSuccessResponse, sendPaginatedResponse } from "../../../shared/help
 import { logActivity, ActivityAction, ActivityEntity } from "../../../shared/services/activity.service";
 import { CertificateService } from "../../../shared/services/certificate.service";
 import { CertificateLetterService } from "../../../shared/services/certificate-letter.service";
+import { staffHasPermission } from "../../auth/middlewares/auth.middleware";
+import { MemberPermission } from "../../permission/enums/permission.enum";
 
 // Helper to get allowed ministry fellowship IDs for current staff by email
 async function getAllowedMinistryIdsByEmail(email: string): Promise<string[]> {
@@ -536,6 +538,21 @@ export const updateMember = catchAsync(
       contactPersonEmail,
     } = req.body;
     const memberId = req.params.id;
+    const bodyKeys = Object.keys(req.body || {});
+    const isBoardOnlyUpdate =
+      bodyKeys.length > 0 && bodyKeys.every((k) => k === "boardMembers");
+
+    if (!isBoardOnlyUpdate && !staffHasPermission(req, MemberPermission.MEMBER_UPDATE_PROFILE)) {
+      return next(
+        new AppError("You're not allowed to edit member profile fields (missing: member.update_profile)", 403)
+      );
+    }
+    if (boardMembers !== undefined && !staffHasPermission(req, MemberPermission.MEMBER_MANAGE_BOARD)) {
+      return next(
+        new AppError("You're not allowed to manage member board members (missing: member.manage_board)", 403)
+      );
+    }
+
     let currentMember = await prisma.member.findUnique({
       where: { id: memberId },
       include: { contactPerson: true },

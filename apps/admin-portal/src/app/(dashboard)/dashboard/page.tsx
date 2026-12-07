@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import api from "../../../lib/api";
 import { useAuth } from "../../../context/AuthContext";
+import { PERMISSIONS } from "@/lib/permissions";
 import {
   PageHeader, StatCard, StatCardSkeleton, Card, CardHeader, CardTitle, CardContent
 } from "@/components/ui";
@@ -33,8 +34,14 @@ const tooltipStyle = {
 };
 
 export default function DashboardPage() {
-  const { staff } = useAuth();
+  const { staff, hasPermission, hasAnyPermission } = useAuth();
   const [regionView, setRegionView] = useState<"map" | "chart">("map");
+
+  const canViewAnalytics = hasPermission(PERMISSIONS.DASHBOARD_VIEW_ANALYTICS);
+  const canViewExpiring = hasAnyPermission([
+    PERMISSIONS.DASHBOARD_VIEW_EXPIRING_DOCS,
+    PERMISSIONS.FILE_VIEW,
+  ]);
 
   const { data: analytics, isLoading } = useQuery({
     queryKey: ["dashboardAnalytics"],
@@ -42,9 +49,10 @@ export default function DashboardPage() {
       const res = await api.get("/analytics");
       return res.data.data.analytics;
     },
+    enabled: canViewAnalytics,
   });
 
-  const { data: expiringFiles = [], isLoading: isLoadingExpiring } = useExpiringFiles(30);
+  const { data: expiringFiles = [], isLoading: isLoadingExpiring } = useExpiringFiles(30, canViewExpiring);
 
   return (
     <div className="space-y-8">

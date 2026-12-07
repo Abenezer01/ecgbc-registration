@@ -62,7 +62,7 @@ export interface SubmitClosurePayload {
   resolutionDocumentUrl?: string;
 }
 
-export function useClosureRequests(params?: { status?: string; search?: string; page?: number; limit?: number }) {
+export function useClosureRequests(params?: { status?: string; search?: string; page?: number; limit?: number; enabled?: boolean }) {
   return useQuery<ClosureRequestsResponse>({
     queryKey: ["closureRequests", params],
     queryFn: async () => {
@@ -75,6 +75,7 @@ export function useClosureRequests(params?: { status?: string; search?: string; 
       const res = await api.get(`/members/closure-requests/all?${queryParams.toString()}`);
       return res.data.data;
     },
+    enabled: params?.enabled ?? true,
   });
 }
 

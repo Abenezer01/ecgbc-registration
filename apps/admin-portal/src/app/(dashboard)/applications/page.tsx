@@ -20,6 +20,8 @@ import api from "@/lib/api";
 import { toast } from "react-hot-toast";
 import { useClosureRequests, ClosureRequestItem } from "@/hooks/useClosureRequests";
 import { ReviewClosureModal } from "../members/components/ReviewClosureModal";
+import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
 
 interface RegistrationRequest {
   id: string;
@@ -59,7 +61,12 @@ const CLOSURE_TYPE_LABELS: Record<string, string> = {
 
 export default function ApplicationsPage() {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<"REGISTRATIONS" | "CLOSURES">("REGISTRATIONS");
+  const { hasPermission } = useAuth();
+  const canViewApplications = hasPermission(PERMISSIONS.APPLICATION_VIEW);
+  const canViewClosures = hasPermission(PERMISSIONS.CLOSURE_REQUEST_VIEW);
+  const [activeTab, setActiveTab] = useState<"REGISTRATIONS" | "CLOSURES">(
+    canViewApplications ? "REGISTRATIONS" : "CLOSURES"
+  );
 
   // Registration state
   const [requests, setRequests] = useState<RegistrationRequest[]>([]);
@@ -77,9 +84,14 @@ export default function ApplicationsPage() {
     refetch: refetchClosures,
   } = useClosureRequests({
     status: closureStatusFilter === "ALL" ? undefined : closureStatusFilter,
+    enabled: canViewClosures,
   });
 
   const fetchRequests = useCallback(async () => {
+    if (!canViewApplications) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const params = statusFilter ? `?status=${statusFilter}` : "";
@@ -91,7 +103,13 @@ export default function ApplicationsPage() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter]);
+  }, [statusFilter, canViewApplications]);
+
+  useEffect(() => {
+    if (!canViewApplications && canViewClosures && activeTab === "REGISTRATIONS") {
+      setActiveTab("CLOSURES");
+    }
+  }, [canViewApplications, canViewClosures, activeTab]);
 
   useEffect(() => {
     fetchRequests();
@@ -136,43 +154,47 @@ export default function ApplicationsPage() {
 
       {/* Main Tab Switcher */}
       <div className="border-b border-neutral-200 dark:border-neutral-800 flex gap-6">
-        <button
-          onClick={() => setActiveTab("REGISTRATIONS")}
-          className={`pb-3 text-sm font-medium transition-colors relative flex items-center gap-2 ${
-            activeTab === "REGISTRATIONS"
-              ? "text-primary border-b-2 border-primary font-semibold"
-              : "text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200"
-          }`}
-        >
-          <Building2 size={16} />
-          New Church Applications
-          {regCounts.PENDING > 0 && (
-            <span className="px-2 py-0.5 rounded-full text-xs bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 font-semibold">
-              {regCounts.PENDING}
-            </span>
-          )}
-        </button>
+        {canViewApplications && (
+          <button
+            onClick={() => setActiveTab("REGISTRATIONS")}
+            className={`pb-3 text-sm font-medium transition-colors relative flex items-center gap-2 ${
+              activeTab === "REGISTRATIONS"
+                ? "text-primary border-b-2 border-primary font-semibold"
+                : "text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200"
+            }`}
+          >
+            <Building2 size={16} />
+            New Church Applications
+            {regCounts.PENDING > 0 && (
+              <span className="px-2 py-0.5 rounded-full text-xs bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 font-semibold">
+                {regCounts.PENDING}
+              </span>
+            )}
+          </button>
+        )}
 
-        <button
-          onClick={() => setActiveTab("CLOSURES")}
-          className={`pb-3 text-sm font-medium transition-colors relative flex items-center gap-2 ${
-            activeTab === "CLOSURES"
-              ? "text-primary border-b-2 border-primary font-semibold"
-              : "text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200"
-          }`}
-        >
-          <Archive size={16} />
-          Voluntary Closure Requests
-          {closuresData?.requests && closuresData.requests.filter((r) => r.status === "PENDING").length > 0 && (
-            <span className="px-2 py-0.5 rounded-full text-xs bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300 font-semibold">
-              {closuresData.requests.filter((r) => r.status === "PENDING").length}
-            </span>
-          )}
-        </button>
+        {canViewClosures && (
+          <button
+            onClick={() => setActiveTab("CLOSURES")}
+            className={`pb-3 text-sm font-medium transition-colors relative flex items-center gap-2 ${
+              activeTab === "CLOSURES"
+                ? "text-primary border-b-2 border-primary font-semibold"
+                : "text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200"
+            }`}
+          >
+            <Archive size={16} />
+            Voluntary Closure Requests
+            {closuresData?.requests && closuresData.requests.filter((r) => r.status === "PENDING").length > 0 && (
+              <span className="px-2 py-0.5 rounded-full text-xs bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300 font-semibold">
+                {closuresData.requests.filter((r) => r.status === "PENDING").length}
+              </span>
+            )}
+          </button>
+        )}
       </div>
 
       {/* ======================= NEW REGISTRATIONS TAB ======================= */}
-      {activeTab === "REGISTRATIONS" && (
+      {canViewApplications && activeTab === "REGISTRATIONS" && (
         <div className="space-y-4">
           {/* Filter chips */}
           <div className="flex gap-3 flex-wrap">
@@ -273,7 +295,7 @@ export default function ApplicationsPage() {
       )}
 
       {/* ======================= VOLUNTARY CLOSURE TAB ======================= */}
-      {activeTab === "CLOSURES" && (
+      {canViewClosures && activeTab === "CLOSURES" && (
         <div className="space-y-4">
           {/* Info Banner */}
           <div className="p-4 rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/60 dark:bg-amber-950/20 flex items-start gap-3 text-xs text-amber-900 dark:text-amber-200">

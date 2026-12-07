@@ -15,9 +15,25 @@ interface FeeTableProps {
   onPayClick: (fee: ReportingFee) => void;
   onVerifyClick: (fee: ReportingFee) => void;
   canManage?: boolean;
+  canSend?: boolean;
+  canPay?: boolean;
+  canVerify?: boolean;
 }
 
-export function FeeTable({ fees, isLoading, onSendClick, onPayClick, onVerifyClick, canManage = true }: FeeTableProps) {
+export function FeeTable({
+  fees,
+  isLoading,
+  onSendClick,
+  onPayClick,
+  onVerifyClick,
+  canManage = true,
+  canSend,
+  canPay,
+  canVerify,
+}: FeeTableProps) {
+  const allowSend = canSend ?? canManage;
+  const allowPay = canPay ?? canManage;
+  const allowVerify = canVerify ?? canManage;
   const [receiptFee, setReceiptFee] = useState<ReceiptFeeData | null>(null);
   const [viewerFile, setViewerFile] = useState<{ url: string; name: string } | null>(null);
 
@@ -149,7 +165,7 @@ export function FeeTable({ fees, isLoading, onSendClick, onPayClick, onVerifyCli
       className: "text-right w-40",
       cell: (row: ReportingFee) => (
         <div className="flex justify-end gap-2" onClick={(e) => e.stopPropagation()}>
-          {canManage && row.currentActionState === "DRAFT" && (
+          {allowSend && row.currentActionState === "DRAFT" && (
             <Button
               onClick={() => onSendClick(row)}
               variant="outline"
@@ -159,7 +175,7 @@ export function FeeTable({ fees, isLoading, onSendClick, onPayClick, onVerifyCli
               <Send className="h-3.5 w-3.5" /> Send
             </Button>
           )}
-          {canManage && row.report?.bankReference && (
+          {allowVerify && row.report?.bankReference && (
             <Button
               onClick={() => onVerifyClick(row)}
               variant="outline"
@@ -169,7 +185,7 @@ export function FeeTable({ fees, isLoading, onSendClick, onPayClick, onVerifyCli
               Verify
             </Button>
           )}
-          {canManage && ["DRAFT", "ISSUED", "PROCESSING"].includes(row.currentActionState || "") && (
+          {allowPay && ["DRAFT", "ISSUED", "PROCESSING"].includes(row.currentActionState || "") && (
             <Button
               onClick={() => onPayClick(row)}
               variant="primary"

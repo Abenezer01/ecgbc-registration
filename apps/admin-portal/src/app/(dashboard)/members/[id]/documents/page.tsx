@@ -16,6 +16,8 @@ import {
   useUpdateMemberFile,
 } from "@/hooks/useMemberFiles";
 import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
+import { useMemberProfileTabs } from "../../components/useMemberProfileTabs";
 import { useDataLookups } from "@/hooks/useDataLookups";
 import { fileUrl } from "@/lib/file-url";
 import { FileViewer } from "@/components/shared/FileViewer";
@@ -37,27 +39,20 @@ export default function DocumentsPage() {
 
   const { data: member, isLoading: memberLoading } = useMember(id);
   const { data: documentCompleteness } = useDocumentCompleteness(id);
-  const { hasPermission } = useAuth();
+  const { hasPermission, hasAnyPermission } = useAuth();
+  const { visibleTabs } = useMemberProfileTabs(id);
 
   // ── permissions ─────────────────────────────────────────────────────────────
-  const canViewFiles   = hasPermission("view_file")        || hasPermission("view_member");
-  const canViewReports = hasPermission("view_report")      || hasPermission("view_member");
-  const canManageUsers = hasPermission("view_church_user") || hasPermission("view_member");
-  const canDeactivate  = hasPermission("deactivate_member")|| hasPermission("delete_member");
-  const canAdd         = hasPermission("add_file")         || hasPermission("change_member");
-  const canEdit        = hasPermission("change_file")      || hasPermission("change_member");
-  const canDelete      = hasPermission("delete_file")      || hasPermission("change_member");
+  const canAdd = hasPermission(PERMISSIONS.FILE_UPLOAD);
+  const canEdit = hasPermission(PERMISSIONS.FILE_UPDATE);
+  const canDelete = hasPermission(PERMISSIONS.FILE_DELETE);
+  const canGenerateLetter = hasAnyPermission([
+    PERMISSIONS.MEMBER_PREVIEW_LETTER,
+    PERMISSIONS.MEMBER_GENERATE_LETTER,
+  ]);
+  const canPreviewCertificate = hasPermission(PERMISSIONS.MEMBER_PREVIEW_CERTIFICATE);
+  const canRegenerateCertificate = hasPermission(PERMISSIONS.MEMBER_REGENERATE_CERTIFICATE);
 
-  const tabs = [
-    { id: "overview",     label: "Overview",      icon: <User />,        path: `/members/${id}/overview` },
-    { id: "reports",      label: "Reports",        icon: <FileText />,    path: `/members/${id}/reports`,      visible: canViewReports },
-    { id: "documents",    label: "Documents",      icon: <FolderOpen />,  path: `/members/${id}/documents`,    visible: canViewFiles },
-    { id: "church-users", label: "Church Users",   icon: <Users />,       path: `/members/${id}/church-users`, visible: canManageUsers },
-    { id: "history", label: "History", icon: <History />, path: `/members/${id}/history` },
-    { id: "lineage", label: "Lineage", icon: <GitFork />, path: `/members/${id}/lineage` },
-    { id: "settings",     label: "Settings",       icon: <ShieldAlert />, path: `/members/${id}/settings`,     visible: canDeactivate },
-  ];
-  const visibleTabs = tabs.filter((t) => t.visible !== false);
   const currentPath = `/members/${id}/documents`;
 
   // ── upload state ─────────────────────────────────────────────────────────────
@@ -249,36 +244,42 @@ export default function DocumentsPage() {
                 Attached Files
               </h3>
               <div className="flex gap-2">
-                {canEdit && (
+                {(canGenerateLetter || canPreviewCertificate) && (
                   <div className="flex items-center gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setLetterModalOpen(true)}
-                      className="gap-1.5 border-blue-200 dark:border-blue-900/50 hover:bg-blue-50 dark:hover:bg-blue-950/20 text-blue-700 dark:text-blue-300"
-                    >
-                      <FileText className="h-4 w-4 text-blue-600 dark:text-blue-400" /> Letter of Certification (ደብዳቤ)
-                    </Button>
+                    {canGenerateLetter && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setLetterModalOpen(true)}
+                        className="gap-1.5 border-blue-200 dark:border-blue-900/50 hover:bg-blue-50 dark:hover:bg-blue-950/20 text-blue-700 dark:text-blue-300"
+                      >
+                        <FileText className="h-4 w-4 text-blue-600 dark:text-blue-400" /> Letter of Certification (ደብዳቤ)
+                      </Button>
+                    )}
 
-                    <Select 
-                      value={layoutOption} 
-                      onChange={(e) => setLayoutOption(e.target.value as any)}
-                      className="w-48"
-                    >
-                      <option value="standard">Standard Template</option>
-                      <option value="preprinted">Gold Background</option>
-                    </Select>
-                    <Button size="sm" variant="outline" loading={loadingPreview} onClick={async () => {
-                    try {
-                      const blobUrl = await previewCert({ memberId, layout: layoutOption });
-                      setPreviewBlobUrl(blobUrl);
-                      setPreviewModalOpen(true);
-                    } catch (err) {
-                      console.error(err);
-                    }
-                  }} className="gap-1.5">
-                    <Eye className="h-4 w-4" /> Certificate
-                  </Button>
+                    {canPreviewCertificate && (
+                      <>
+                        <Select 
+                          value={layoutOption} 
+                          onChange={(e) => setLayoutOption(e.target.value as any)}
+                          className="w-48"
+                        >
+                          <option value="standard">Standard Template</option>
+                          <option value="preprinted">Gold Background</option>
+                        </Select>
+                        <Button size="sm" variant="outline" loading={loadingPreview} onClick={async () => {
+                        try {
+                          const blobUrl = await previewCert({ memberId, layout: layoutOption });
+                          setPreviewBlobUrl(blobUrl);
+                          setPreviewModalOpen(true);
+                        } catch (err) {
+                          console.error(err);
+                        }
+                      }} className="gap-1.5">
+                        <Eye className="h-4 w-4" /> Certificate
+                      </Button>
+                      </>
+                    )}
                   </div>
                 )}
                 {canAdd && (
@@ -439,19 +440,21 @@ export default function DocumentsPage() {
           <Button variant="outline" onClick={() => setPreviewModalOpen(false)}>
             Cancel
           </Button>
-          <Button 
-            loading={regeneratingCert} 
-            onClick={async () => {
-              try {
-                await regenerateCert({ memberId, layout: layoutOption });
-                setPreviewModalOpen(false);
-              } catch (err) {
-                console.error(err);
-              }
-            }}
-          >
-            Confirm & Save to Documents
-          </Button>
+          {canRegenerateCertificate && (
+            <Button 
+              loading={regeneratingCert} 
+              onClick={async () => {
+                try {
+                  await regenerateCert({ memberId, layout: layoutOption });
+                  setPreviewModalOpen(false);
+                } catch (err) {
+                  console.error(err);
+                }
+              }}
+            >
+              Confirm & Save to Documents
+            </Button>
+          )}
         </ModalFooter>
       </Modal>
 

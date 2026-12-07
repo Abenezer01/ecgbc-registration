@@ -5,6 +5,7 @@ import { Sun, Moon, Monitor, Palette, Users, ShieldCheck, Key } from "lucide-rea
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/hooks/useAuth";
 import { PageHeader, Badge } from "@/components/ui";
+import { PERMISSIONS } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
 
@@ -18,8 +19,9 @@ export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
   const { staff, hasPermission } = useAuth();
 
-  const canViewStaff = hasPermission("view_staff");
-  const canViewRoles = hasPermission("view_role");
+  const canViewStaff = hasPermission(PERMISSIONS.STAFF_VIEW);
+  const canViewRoles = hasPermission(PERMISSIONS.ROLE_VIEW);
+  const canViewApiKeys = hasPermission(PERMISSIONS.API_KEY_VIEW);
 
   return (
     <div className="space-y-8 max-w-3xl">
@@ -75,7 +77,7 @@ export default function SettingsPage() {
       </section>
 
       {/* ── Administration ── */}
-      {(canViewStaff || canViewRoles) && (
+      {(canViewStaff || canViewRoles || canViewApiKeys) && (
         <section>
           <div className="flex items-center gap-2 mb-4">
             <ShieldCheck className="h-4 w-4 text-zinc-400" />
@@ -126,25 +128,27 @@ export default function SettingsPage() {
                 <span className="text-zinc-300 dark:text-zinc-600 group-hover:text-indigo-400 transition-colors">›</span>
               </Link>
             )}
-            <Link
-              href="/settings/api-keys"
-              className="flex items-center justify-between p-5 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors group"
-            >
-              <div className="flex items-center gap-4">
-                <div className="h-10 w-10 rounded-xl bg-amber-50 dark:bg-amber-900/20 flex items-center justify-center">
-                  <Key className="h-5 w-5 text-amber-500" />
+            {canViewApiKeys && (
+              <Link
+                href="/settings/api-keys"
+                className="flex items-center justify-between p-5 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors group"
+              >
+                <div className="flex items-center gap-4">
+                  <div className="h-10 w-10 rounded-xl bg-amber-50 dark:bg-amber-900/20 flex items-center justify-center">
+                    <Key className="h-5 w-5 text-amber-500" />
+                  </div>
+                  <div>
+                    <p className="font-medium text-zinc-900 dark:text-white group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
+                      API Keys & External Access
+                    </p>
+                    <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                      Manage API keys for mobile apps and third-party integrations
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <p className="font-medium text-zinc-900 dark:text-white group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
-                    API Keys & External Access
-                  </p>
-                  <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                    Manage API keys for mobile apps and third-party integrations
-                  </p>
-                </div>
-              </div>
-              <span className="text-zinc-300 dark:text-zinc-600 group-hover:text-amber-400 transition-colors">›</span>
-            </Link>
+                <span className="text-zinc-300 dark:text-zinc-600 group-hover:text-amber-400 transition-colors">›</span>
+              </Link>
+            )}
           </div>
         </section>
       )}

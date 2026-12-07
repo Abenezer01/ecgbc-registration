@@ -9,6 +9,8 @@ import { useChurchUsersByMember, useCreateChurchUser, useDeleteChurchUser, useRe
 import { useAuth } from "@/hooks/useAuth";
 import { useMember } from "@/hooks/useMembers";
 import { cn } from "@/lib/utils";
+import { PERMISSIONS } from "@/lib/permissions";
+import { useMemberProfileTabs } from "../../components/useMemberProfileTabs";
 
 const PAGE_SIZE = 20;
 
@@ -23,28 +25,14 @@ export default function ChurchUsersPage() {
   const [deleteTarget, setDeleteTarget] = useState<ChurchUser | null>(null);
   const [resetPasswordTarget, setResetPasswordTarget] = useState<ChurchUser | null>(null);
 
-  const canViewFiles = hasPermission("view_file") || hasPermission("view_member");
-  const canViewReports = hasPermission("view_report") || hasPermission("view_member");
-  const canManageUsers = hasPermission("view_church_user") || hasPermission("view_member");
-  const canDeactivate = hasPermission("deactivate_member") || hasPermission("delete_member");
-
-  const tabs = [
-    { id: "overview", label: "Overview", icon: <User />, path: `/members/${id}/overview` },
-    { id: "reports", label: "Reports", icon: <FileText />, path: `/members/${id}/reports`, visible: canViewReports },
-    { id: "documents", label: "Documents", icon: <FolderOpen />, path: `/members/${id}/documents`, visible: canViewFiles },
-    { id: "church-users", label: "Church Users", icon: <UsersIcon />, path: `/members/${id}/church-users`, visible: canManageUsers },
-    { id: "history", label: "History", icon: <History />, path: `/members/${id}/history` },
-    { id: "lineage", label: "Lineage", icon: <GitFork />, path: `/members/${id}/lineage` },
-    { id: "settings", label: "Settings", icon: <ShieldAlert />, path: `/members/${id}/settings`, visible: canDeactivate },
-  ];
-
-  const visibleTabs = tabs.filter(tab => tab.visible !== false);
+  const { visibleTabs } = useMemberProfileTabs(id);
   const currentPath = `/members/${id}/church-users`;
 
-  const canAdd = hasPermission("add_church_user");
-  const canEdit = hasPermission("edit_church_user");
-  const canDelete = hasPermission("delete_church_user");
-  const canResetPassword = hasPermission("reset_church_user_password");
+  const canAdd = hasPermission(PERMISSIONS.CHURCH_USER_CREATE);
+  const canEdit = hasPermission(PERMISSIONS.CHURCH_USER_UPDATE);
+  const canToggleStatus = hasPermission(PERMISSIONS.CHURCH_USER_TOGGLE_STATUS);
+  const canDelete = hasPermission(PERMISSIONS.CHURCH_USER_DELETE);
+  const canResetPassword = hasPermission(PERMISSIONS.CHURCH_USER_RESET_PASSWORD);
 
   const { data, isLoading, refetch, isFetching } = useChurchUsersByMember(id, {
     page,
@@ -165,7 +153,7 @@ export default function ChurchUsersPage() {
               <Key className="h-4 w-4" />
             </Button>
           )}
-          {canEdit && (
+          {canToggleStatus && (
             <Button
               variant="ghost"
               size="sm"

@@ -6,6 +6,7 @@ import { FeeTable } from "../../../../components/finance/FeeTable";
 import { useFeeDialogs } from "../../../../components/finance/useFeeDialogs";
 import { Pagination, Input, Select, Button } from "@/components/ui";
 import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
 import { Search, X } from "lucide-react";
 
 export default function FinanceFeesPage() {
@@ -16,7 +17,9 @@ export default function FinanceFeesPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const limit = 20;
   const { hasPermission } = useAuth();
-  const canManage = hasPermission("manage_finance");
+  const canSend = hasPermission(PERMISSIONS.FINANCE_SEND_INVOICE);
+  const canPay = hasPermission(PERMISSIONS.FINANCE_RECORD_PAYMENT);
+  const canVerify = hasPermission(PERMISSIONS.FINANCE_VERIFY_RECEIPT) || canPay;
   const { openSend, openPay, openVerify, dialogs } = useFeeDialogs();
 
   useEffect(() => {
@@ -135,7 +138,9 @@ export default function FinanceFeesPage() {
           onSendClick={openSend}
           onPayClick={openPay}
           onVerifyClick={openVerify}
-          canManage={canManage}
+          canSend={canSend}
+          canPay={canPay}
+          canVerify={canVerify}
         />
         {data && data.total > limit && (
           <div className="p-4 border-t border-zinc-200 dark:border-zinc-800">

@@ -5,6 +5,8 @@ import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, Users, Building2, Globe } from "lucide-react";
 import { Button } from "@/components/ui";
 import { useFellowship } from "@/hooks/useFellowships";
+import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
 
 interface FellowshipDetailLayoutProps {
   children: React.ReactNode;
@@ -14,6 +16,8 @@ export default function FellowshipDetailLayout({ children }: FellowshipDetailLay
   const { id } = useParams() as { id: string };
   const router = useRouter();
   const { data: fellowship, isLoading } = useFellowship(id);
+  const { hasPermission } = useAuth();
+  const canEditFellowship = hasPermission(PERMISSIONS.FELLOWSHIP_UPDATE);
 
   if (isLoading) {
     return <div className="p-10 text-center animate-pulse">Loading Fellowship...</div>;
@@ -69,9 +73,13 @@ export default function FellowshipDetailLayout({ children }: FellowshipDetailLay
               </div>
             </div>
           </div>
-          <div>
-            <Button variant="outline" onClick={() => {}} className="shadow-sm">Edit Fellowship</Button>
-          </div>
+          {canEditFellowship && (
+            <div>
+              <Button variant="outline" onClick={() => router.push(`/fellowships/${id}/settings`)} className="shadow-sm">
+                Edit Fellowship
+              </Button>
+            </div>
+          )}
         </div>
 
         {/* Quick Info Row */}

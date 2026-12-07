@@ -6,7 +6,7 @@ import { Building2, Users, FileText, User, Search } from "lucide-react";
 import { Button, Input } from "@/components/ui";
 import { useFellowship } from "@/hooks/useFellowships";
 import { useMembers } from "@/hooks/useMembers";
-import { useAuth } from "@/hooks/useAuth";
+import { useFellowshipTabs } from "../../components/useFellowshipTabs";
 import { DataTable } from "@/components/ui/DataTable";
 import { Badge } from "@/components/ui/Badge";
 import { Pagination } from "@/components/ui/Pagination";
@@ -25,18 +25,7 @@ export default function FellowshipMembersPage() {
     pageSize: 10
   });
 
-  const { hasPermission } = useAuth();
-  const canViewReports = hasPermission("view_report") || hasPermission("view_member");
-  const canManageUsers = hasPermission("view_church_user") || hasPermission("view_member");
-
-  const tabs = [
-    { id: "overview", label: "Overview", icon: <User />, path: `/fellowships/${id}/overview` },
-    { id: "members", label: "Members", icon: <Building2 />, path: `/fellowships/${id}/members` },
-    { id: "reports", label: "Reports", icon: <FileText />, path: `/fellowships/${id}/reports`, visible: canViewReports },
-    { id: "users", label: "Fellowship Users", icon: <Users />, path: `/fellowships/${id}/users`, visible: canManageUsers },
-  ];
-
-  const visibleTabs = tabs.filter(tab => tab.visible !== false);
+  const { visibleTabs } = useFellowshipTabs(id);
   const currentPath = `/fellowships/${id}/members`;
 
   if (isFellowshipLoading) {

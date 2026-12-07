@@ -46,7 +46,7 @@ export interface GlobalReport {
   };
 }
 
-export function useAllReports(page = 1, limit = 50) {
+export function useAllReports(page = 1, limit = 50, enabled = true) {
   return useQuery<{ reports: GlobalReport[]; total: number }>({
     queryKey: ["all-reports", page, limit],
     queryFn: async () => {
@@ -59,6 +59,7 @@ export function useAllReports(page = 1, limit = 50) {
       const { data, meta } = extractPaginatedData(res);
       return { reports: (data as any).reports || [], total: meta?.total ?? 0 };
     },
+    enabled,
   });
 }
 
@@ -88,7 +89,7 @@ export interface ReportSummaryData {
   }[];
 }
 
-export function useReportSummary() {
+export function useReportSummary(enabled = true) {
   return useQuery<ReportSummaryData>({
     queryKey: ["reports-summary"],
     queryFn: async () => {
@@ -97,5 +98,6 @@ export function useReportSummary() {
       // Since it's a simple response, we can access res.data.data.summary.
       return res.data.data.summary as ReportSummaryData;
     },
+    enabled,
   });
 }

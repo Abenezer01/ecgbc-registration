@@ -5,6 +5,7 @@ import { FolderOpen, FileText, Download, Eye, Plus, CheckCircle2, AlertTriangle,
 import { Button, Modal, ModalFooter, FormField, Input, Select, RowActions, presets } from "@/components/ui";
 import { useMemberFiles, useUploadMemberFiles, useDeleteMemberFile, useUpdateMemberFile } from "@/hooks/useMemberFiles";
 import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
 import { useDataLookups } from "@/hooks/useDataLookups";
 import { fileUrl } from "@/lib/file-url";
 import { FileViewer } from "@/components/shared/FileViewer";
@@ -50,9 +51,9 @@ export function DocumentsTab({ member }: DocumentsTabProps) {
 
   const fileCategoryOptions = lookups.filter((l) => l.type === "Document Type");
 
-  const canAdd    = hasPermission("add_file")    || hasPermission("member_change");
-  const canEdit   = hasPermission("add_file")    || hasPermission("member_change");
-  const canDelete = hasPermission("delete_file") || hasPermission("member_change");
+  const canAdd    = hasPermission(PERMISSIONS.FILE_UPLOAD);
+  const canEdit   = hasPermission(PERMISSIONS.FILE_UPDATE);
+  const canDelete = hasPermission(PERMISSIONS.FILE_DELETE);
 
   // ── upload handlers ─────────────────────────────────────────────────────────
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {

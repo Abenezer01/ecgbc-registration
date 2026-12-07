@@ -9,6 +9,8 @@ import {
 } from "lucide-react";
 import api from "@/lib/api";
 import { toast } from "react-hot-toast";
+import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
 
 interface DuplicateMatch {
   memberId: string;
@@ -111,6 +113,9 @@ function SelectField({ label, value, onChange, options, placeholder }: {
 export default function ApplicationReviewPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const { hasPermission } = useAuth();
+  const canApprove = hasPermission(PERMISSIONS.APPLICATION_APPROVE);
+  const canReject = hasPermission(PERMISSIONS.APPLICATION_REJECT);
 
   const [request, setRequest] = useState<RegistrationRequest | null>(null);
   const [loading, setLoading] = useState(true);
@@ -481,39 +486,43 @@ export default function ApplicationReviewPage() {
           </div>
 
           {/* Action panel (PENDING only) */}
-          {isPending && (
+          {isPending && (canApprove || canReject) && (
             <div className="bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-800 p-4 space-y-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-400">Approval Assignment</h3>
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-xs font-medium text-neutral-600 dark:text-neutral-400 mb-1">
-                    Council Fellowship <span className="text-red-500">*</span>
-                  </label>
-                  <select
-                    value={formData.councilFellowshipId}
-                    onChange={e => setFormData({ ...formData, councilFellowshipId: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white text-sm focus:ring-2 focus:ring-amber-500"
-                  >
-                    <option value="">Select Fellowship</option>
-                    {fellowships.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-neutral-600 dark:text-neutral-400 mb-1">Certificate Number</label>
-                  <input type="text" value={formData.certificateNo}
-                    onChange={e => setFormData({ ...formData, certificateNo: e.target.value })}
-                    placeholder="Auto-generated if blank"
-                    className="w-full px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white text-sm focus:ring-2 focus:ring-amber-500" />
-                </div>
-              </div>
+              {canApprove && (
+                <>
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-400">Approval Assignment</h3>
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-medium text-neutral-600 dark:text-neutral-400 mb-1">
+                        Council Fellowship <span className="text-red-500">*</span>
+                      </label>
+                      <select
+                        value={formData.councilFellowshipId}
+                        onChange={e => setFormData({ ...formData, councilFellowshipId: e.target.value })}
+                        className="w-full px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white text-sm focus:ring-2 focus:ring-amber-500"
+                      >
+                        <option value="">Select Fellowship</option>
+                        {fellowships.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-neutral-600 dark:text-neutral-400 mb-1">Certificate Number</label>
+                      <input type="text" value={formData.certificateNo}
+                        onChange={e => setFormData({ ...formData, certificateNo: e.target.value })}
+                        placeholder="Auto-generated if blank"
+                        className="w-full px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white text-sm focus:ring-2 focus:ring-amber-500" />
+                    </div>
+                  </div>
 
-              <button onClick={handleApprove} disabled={submitting}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-green-600 hover:bg-green-700 text-white text-sm font-semibold rounded-lg disabled:opacity-60 transition-colors">
-                {submitting ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} />}
-                {submitting ? "Approving..." : "Approve & Create Member"}
-              </button>
+                  <button onClick={handleApprove} disabled={submitting}
+                    className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-green-600 hover:bg-green-700 text-white text-sm font-semibold rounded-lg disabled:opacity-60 transition-colors">
+                    {submitting ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} />}
+                    {submitting ? "Approving..." : "Approve & Create Member"}
+                  </button>
+                </>
+              )}
 
-              {!rejectOpen ? (
+              {canReject && (!rejectOpen ? (
                 <button onClick={() => setRejectOpen(true)}
                   className="w-full flex items-center justify-center gap-2 px-4 py-2.5 border border-red-300 dark:border-red-700 text-red-600 dark:text-red-400 text-sm font-medium rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors">
                   <XCircle size={14} /> Reject Application
@@ -533,7 +542,7 @@ export default function ApplicationReviewPage() {
                     </button>
                   </div>
                 </div>
-              )}
+              ))}
             </div>
           )}
 

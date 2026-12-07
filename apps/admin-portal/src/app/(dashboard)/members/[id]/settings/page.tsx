@@ -24,6 +24,8 @@ import {
 import { Button, Modal, ModalFooter, FormField, Input, Badge } from "@/components/ui";
 import { useMember } from "@/hooks/useMembers";
 import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
+import { useMemberProfileTabs } from "../../components/useMemberProfileTabs";
 import { useMemberClosureRequests, ClosureRequestItem } from "@/hooks/useClosureRequests";
 import { VoluntaryClosureModal } from "../../components/VoluntaryClosureModal";
 import { ReviewClosureModal } from "../../components/ReviewClosureModal";
@@ -40,11 +42,7 @@ export default function SettingsPage() {
   const { hasPermission } = useAuth();
   const { data: closureRequests = [], refetch: refetchClosures } = useMemberClosureRequests(id);
 
-  const canViewFiles = hasPermission("view_file") || hasPermission("view_member");
-  const canViewReports = hasPermission("view_report") || hasPermission("view_member");
-  const canManageUsers = hasPermission("view_church_user") || hasPermission("view_member");
-  const canDeactivate = hasPermission("deactivate_member") || hasPermission("delete_member");
-  const canEdit = hasPermission("change_member");
+  const { visibleTabs, canReviewClosure, canSubmitClosure, canDeactivate, canRestore } = useMemberProfileTabs(id);
 
   const [closureModalOpen, setClosureModalOpen] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
@@ -61,17 +59,6 @@ export default function SettingsPage() {
   const pendingRequest = closureRequests.find((r) => r.status === "PENDING");
   const approvedClosure = closureRequests.find((r) => r.status === "APPROVED");
 
-  const tabs = [
-    { id: "overview", label: "Overview", icon: <User />, path: `/members/${id}/overview` },
-    { id: "reports", label: "Reports", icon: <FileText />, path: `/members/${id}/reports`, visible: canViewReports },
-    { id: "documents", label: "Documents", icon: <FolderOpen />, path: `/members/${id}/documents`, visible: canViewFiles },
-    { id: "church-users", label: "Church Users", icon: <Users />, path: `/members/${id}/church-users`, visible: canManageUsers },
-    { id: "history", label: "History", icon: <History />, path: `/members/${id}/history` },
-    { id: "lineage", label: "Lineage", icon: <GitFork />, path: `/members/${id}/lineage` },
-    { id: "settings", label: "Settings", icon: <ShieldAlert />, path: `/members/${id}/settings`, visible: canDeactivate },
-  ];
-
-  const visibleTabs = tabs.filter((t) => t.visible !== false);
   const currentPath = `/members/${id}/settings`;
 
   const handleManualDeactivate = async (e: React.FormEvent) => {
@@ -218,7 +205,7 @@ export default function SettingsPage() {
                 )}
               </div>
 
-              {canDeactivate && (
+              {canReviewClosure && (
                 <div className="flex items-center justify-end gap-3 pt-2">
                   <Button
                     onClick={() => {
@@ -253,7 +240,7 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                {canDeactivate && (
+                {canRestore && (
                   <Button
                     variant="outline"
                     onClick={handleRestoreMember}
@@ -320,7 +307,7 @@ export default function SettingsPage() {
                       If the congregation has resolved to cease operations, submit a formal closure request with meeting minutes and archival custody details. Preserves complete organizational records.
                     </p>
                   </div>
-                  {canEdit && (
+                  {canSubmitClosure && (
                     <Button
                       onClick={() => setClosureModalOpen(true)}
                       className="bg-amber-600 hover:bg-amber-700 text-white shrink-0 font-medium"

@@ -7,6 +7,8 @@ import {
   getAccessToken,
   logout as authLogout,
   hasPermission as checkPermission,
+  hasAnyPermission as checkAnyPermission,
+  hasAllPermissions as checkAllPermissions,
   canAccessMembers,
 } from "../lib/auth.service";
 import { Staff, RBACScope } from "../types";
@@ -22,6 +24,8 @@ interface AuthContextType extends AuthState {
   login: (token: string, staffData: Staff, rbacData: RBACScope | null) => void;
   logout: () => void;
   hasPermission: (permissionCode: string) => boolean;
+  hasAnyPermission: (permissionCodes: string[]) => boolean;
+  hasAllPermissions: (permissionCodes: string[]) => boolean;
   canAccess: (feature: string) => boolean;
 }
 
@@ -84,6 +88,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return checkPermission(state.staff, permissionCode);
   };
 
+  const hasAnyPermission = (permissionCodes: string[]): boolean => {
+    if (!state.staff) return false;
+    return checkAnyPermission(state.staff, permissionCodes);
+  };
+
+  const hasAllPermissions = (permissionCodes: string[]): boolean => {
+    if (!state.staff) return false;
+    return checkAllPermissions(state.staff, permissionCodes);
+  };
+
   const canAccess = (feature: string): boolean => {
     if (!state.staff || !state.rbac) return false;
     
@@ -96,7 +110,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ ...state, login, logout, hasPermission, canAccess }}>
+    <AuthContext.Provider value={{ ...state, login, logout, hasPermission, hasAnyPermission, hasAllPermissions, canAccess }}>
       {children}
     </AuthContext.Provider>
   );

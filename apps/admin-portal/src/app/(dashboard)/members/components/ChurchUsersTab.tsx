@@ -6,6 +6,7 @@ import { Button, DataTable, Badge, Modal, ModalFooter, FormField, Input, Select 
 import type { Column } from "@/components/ui";
 import { useChurchUsersByMember, useCreateChurchUser, useDeleteChurchUser, useResetUserPassword, useToggleUserStatus, type ChurchUser } from "@/hooks/useChurchUsers";
 import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 20;
@@ -22,10 +23,11 @@ export function ChurchUsersTab({ member }: ChurchUsersTabProps) {
   const [deleteTarget, setDeleteTarget] = useState<ChurchUser | null>(null);
   const [resetPasswordTarget, setResetPasswordTarget] = useState<ChurchUser | null>(null);
 
-  const canAdd = hasPermission("add_church_user");
-  const canEdit = hasPermission("edit_church_user");
-  const canDelete = hasPermission("delete_church_user");
-  const canResetPassword = hasPermission("reset_church_user_password");
+  const canAdd = hasPermission(PERMISSIONS.CHURCH_USER_CREATE);
+  const canEdit = hasPermission(PERMISSIONS.CHURCH_USER_UPDATE);
+  const canToggleStatus = hasPermission(PERMISSIONS.CHURCH_USER_TOGGLE_STATUS);
+  const canDelete = hasPermission(PERMISSIONS.CHURCH_USER_DELETE);
+  const canResetPassword = hasPermission(PERMISSIONS.CHURCH_USER_RESET_PASSWORD);
 
   const { data, isLoading, refetch, isFetching } = useChurchUsersByMember(member.id, {
     page,
@@ -142,7 +144,7 @@ export function ChurchUsersTab({ member }: ChurchUsersTabProps) {
               <Key className="h-4 w-4" />
             </Button>
           )}
-          {canEdit && (
+          {canToggleStatus && (
             <Button
               variant="ghost"
               size="sm"

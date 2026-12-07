@@ -10,6 +10,15 @@ import {
   sendSuccessResponseWithMessage 
 } from "../../../shared/helpers/response.helper";
 
+function assertChurchMemberScope(req: Request, councilFellowshipId?: string | null) {
+  const reqAny = req as any;
+  if (reqAny.isAdminRole) return;
+  const allowed: string[] = reqAny.rbac?.allowedFellowshipIds || [];
+  if (!allowed.length || !councilFellowshipId || !allowed.includes(councilFellowshipId)) {
+    throw new AppError("Access denied: Church user belongs to an out-of-scope fellowship", 403);
+  }
+}
+
 /**
  * Get all church users with pagination and filtering
  */
@@ -23,6 +32,15 @@ export const getChurchUsers = catchAsync(
     const memberId = req.query.memberId as string | undefined;
 
     const skip = (page - 1) * limit;
+
+    const targetMember = await prisma.member.findUnique({
+      where: { id: memberId },
+      select: { councilFellowshipId: true },
+    });
+    if (!targetMember) {
+      throw new AppError("Member not found", 404);
+    }
+    assertChurchMemberScope(req, targetMember.councilFellowshipId);
 
     const where: any = {};
 
@@ -44,6 +62,14 @@ export const getChurchUsers = catchAsync(
 
     if (memberId) {
       where.memberId = memberId;
+    }
+
+    const reqAny = req as any;
+    if (!reqAny.isAdminRole) {
+      const allowed: string[] = reqAny.rbac?.allowedFellowshipIds || [];
+      where.member = {
+        councilFellowshipId: { in: allowed },
+      };
     }
 
     const [churchUsers, total] = await Promise.all([
@@ -121,6 +147,8 @@ export const getChurchUser = catchAsync(
       throw new AppError("Church user not found", 404);
     }
 
+    assertChurchMemberScope(req, churchUser.member?.councilFellowshipId);
+
     sendSuccessResponse(res, churchUser);
   }
 );
@@ -135,6 +163,15 @@ export const getChurchUsersByMember = catchAsync(
     const limit = parseInt(req.query.limit as string) || 20;
 
     const skip = (page - 1) * limit;
+
+    const targetMember = await prisma.member.findUnique({
+      where: { id: memberId },
+      select: { councilFellowshipId: true },
+    });
+    if (!targetMember) {
+      throw new AppError("Member not found", 404);
+    }
+    assertChurchMemberScope(req, targetMember.councilFellowshipId);
 
     const [churchUsers, total] = await Promise.all([
       prisma.churchUser.findMany({
@@ -182,6 +219,8 @@ export const createChurchUser = catchAsync(
     if (!member) {
       throw new AppError("Member not found", 404);
     }
+
+    assertChurchMemberScope(req, member.councilFellowshipId);
 
     // Check if email already exists
     const existingUser = await prisma.churchUser.findUnique({
@@ -249,11 +288,14 @@ export const updateChurchUser = catchAsync(
 
     const churchUser = await prisma.churchUser.findUnique({
       where: { id },
+      include: { member: { select: { councilFellowshipId: true } } },
     });
 
     if (!churchUser) {
       throw new AppError("Church user not found", 404);
     }
+
+    assertChurchMemberScope(req, churchUser.member?.councilFellowshipId);
 
     // Check if email is being changed and if it already exists
     if (email && email.toLowerCase() !== churchUser.email) {
@@ -309,11 +351,14 @@ export const deleteChurchUser = catchAsync(
 
     const churchUser = await prisma.churchUser.findUnique({
       where: { id },
+      include: { member: { select: { councilFellowshipId: true } } },
     });
 
     if (!churchUser) {
       throw new AppError("Church user not found", 404);
     }
+
+    assertChurchMemberScope(req, churchUser.member?.councilFellowshipId);
 
     await prisma.churchUser.update({
       where: { id },
@@ -334,11 +379,14 @@ export const resetUserPassword = catchAsync(
 
     const churchUser = await prisma.churchUser.findUnique({
       where: { id },
+      include: { member: { select: { councilFellowshipId: true } } },
     });
 
     if (!churchUser) {
       throw new AppError("Church user not found", 404);
     }
+
+    assertChurchMemberScope(req, churchUser.member?.councilFellowshipId);
 
     const hashedPassword = await bcrypt.hash(newPassword, 10);
 
@@ -365,11 +413,14 @@ export const toggleUserStatus = catchAsync(
 
     const churchUser = await prisma.churchUser.findUnique({
       where: { id },
+      include: { member: { select: { councilFellowshipId: true } } },
     });
 
     if (!churchUser) {
       throw new AppError("Church user not found", 404);
     }
+
+    assertChurchMemberScope(req, churchUser.member?.councilFellowshipId);
 
     const updatedUser = await prisma.churchUser.update({
       where: { id },

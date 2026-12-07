@@ -7,6 +7,8 @@ import { Badge, DataTable, Button, DateInput, Modal, ModalFooter, FormField, Row
 import { useMemberReports, useCreateMemberReport, useUpdateMemberReport, useDeleteMemberReport } from "@/hooks/useMemberReports";
 import { useReportRequests } from "@/hooks/useReportRequests";
 import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
+import { useMemberProfileTabs } from "../../components/useMemberProfileTabs";
 import { fileUrl, getAttachmentFileName } from "@/lib/file-url";
 import { ReceiptFeeData } from "@/components/finance/ReceiptPreviewModal";
 import { CrvDocumentCell, ReportDocumentModals, reportToReceiptFee } from "@/components/finance/CrvDocumentCell";
@@ -23,22 +25,7 @@ export default function ReportsPage() {
   const { hasPermission } = useAuth();
   const memberId = id;
 
-  const canViewFiles = hasPermission("view_file") || hasPermission("view_member");
-  const canViewReports = hasPermission("view_report") || hasPermission("view_member");
-  const canManageUsers = hasPermission("view_church_user") || hasPermission("view_member");
-  const canDeactivate = hasPermission("deactivate_member") || hasPermission("delete_member");
-
-  const tabs = [
-    { id: "overview", label: "Overview", icon: <User />, path: `/members/${id}/overview` },
-    { id: "reports", label: "Reports", icon: <FileText />, path: `/members/${id}/reports`, visible: canViewReports },
-    { id: "documents", label: "Documents", icon: <FolderOpen />, path: `/members/${id}/documents`, visible: canViewFiles },
-    { id: "church-users", label: "Church Users", icon: <Users />, path: `/members/${id}/church-users`, visible: canManageUsers },
-    { id: "history", label: "History", icon: <History />, path: `/members/${id}/history` },
-    { id: "lineage", label: "Lineage", icon: <GitFork />, path: `/members/${id}/lineage` },
-    { id: "settings", label: "Settings", icon: <ShieldAlert />, path: `/members/${id}/settings`, visible: canDeactivate },
-  ];
-
-  const visibleTabs = tabs.filter(tab => tab.visible !== false);
+  const { visibleTabs } = useMemberProfileTabs(id);
   const currentPath = `/members/${id}/reports`;
 
   const [addOpen, setAddOpen] = useState(false);
@@ -105,9 +92,10 @@ export default function ReportsPage() {
   const [genFeeOpen, setGenFeeOpen] = useState(false);
   const [selectedReportIdForFee, setSelectedReportIdForFee] = useState<string | null>(null);
 
-  const canAdd = hasPermission("add_report") || hasPermission("member_change");
-  const canEdit = hasPermission("change_report") || hasPermission("member_change");
-  const canDelete = hasPermission("delete_report") || hasPermission("member_change");
+  const canAdd = hasPermission(PERMISSIONS.REPORT_CREATE);
+  const canEdit = hasPermission(PERMISSIONS.REPORT_UPDATE);
+  const canDelete = hasPermission(PERMISSIONS.REPORT_DELETE);
+  const canGenerateFee = hasPermission(PERMISSIONS.FINANCE_GENERATE_FEES);
 
   const resetForm = () => {
     setReportRequestId("");
@@ -332,13 +320,13 @@ export default function ReportsPage() {
         );
       },
     },
-    ...(canEdit || canDelete ? [{
+    ...(canEdit || canDelete || canGenerateFee ? [{
       key: "actions",
       header: "",
       className: "text-right w-40",
       cell: (row: any) => (
         <div className="flex justify-end gap-2">
-          {!row.reportingFee && (row.status?.value === "submitted" || row.status?.value === "reported") && (
+          {canGenerateFee && !row.reportingFee && (row.status?.value === "submitted" || row.status?.value === "reported") && (
             <Button
               onClick={() => {
                 setSelectedReportIdForFee(row.id);

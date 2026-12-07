@@ -4,13 +4,19 @@ import React, { useState } from "react";
 import { Card, CardHeader, CardTitle, CardContent, Input, Button, Badge, DataTable, type Column } from "@/components/ui";
 import { Search, ShieldAlert, CheckCircle, Clock } from "lucide-react";
 import { useNameReservation, type NameCheckMatch, type NameReservation } from "@/hooks/useNameReservation";
+import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
 
 export default function NameReservationPage() {
+  const { hasPermission } = useAuth();
+  const canCreate = hasPermission(PERMISSIONS.NAME_RESERVATION_CREATE);
+  const canReview = hasPermission(PERMISSIONS.NAME_RESERVATION_REVIEW);
+
   const [nameAm, setNameAm] = useState("");
   const [nameEn, setNameEn] = useState("");
   const [matches, setMatches] = useState<NameCheckMatch[] | null>(null);
 
-  const { checkName, isChecking, createReservation, isCreating, useReservations, updateStatus } = useNameReservation();
+  const { checkName, isChecking, createReservation, isCreating, useReservations } = useNameReservation();
   const { data: reservations = [], isLoading: isReservationsLoading } = useReservations();
 
   const handleCheck = async () => {
@@ -71,7 +77,7 @@ export default function NameReservationPage() {
             variant="outline" 
             onClick={() => window.location.href = `/name-reservation/${row.id}`}
           >
-            Review
+            {canReview ? "Review" : "View"}
           </Button>
         </div>
       ),
@@ -115,9 +121,11 @@ export default function NameReservationPage() {
                   <Search className="w-4 h-4 mr-2" />
                   {isChecking ? "Checking..." : "Check"}
                 </Button>
-                <Button variant="outline" className="flex-1" onClick={handleReserve} disabled={isCreating || !nameAm}>
-                  Reserve
-                </Button>
+                {canCreate && (
+                  <Button variant="outline" className="flex-1" onClick={handleReserve} disabled={isCreating || !nameAm}>
+                    Reserve
+                  </Button>
+                )}
               </div>
             </CardContent>
           </Card>

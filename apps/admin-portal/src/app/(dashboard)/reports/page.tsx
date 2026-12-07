@@ -15,17 +15,29 @@ import { DateInput } from "@/components/ui";
 import { Label } from "@/components/ui/Label";
 import { Checkbox } from "@/components/ui/Checkbox";
 import toast from "react-hot-toast";
+import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
 
 export default function ReportsPage() {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<"submissions" | "requests">("submissions");
+  const { hasPermission } = useAuth();
+  const canViewReports = hasPermission(PERMISSIONS.REPORT_VIEW);
+  const canViewRequests = hasPermission(PERMISSIONS.REPORT_REQUEST_VIEW);
+  const canCreateRequest = hasPermission(PERMISSIONS.REPORT_REQUEST_CREATE);
+  const canUpdateRequest = hasPermission(PERMISSIONS.REPORT_REQUEST_UPDATE);
+  const canDeleteRequest = hasPermission(PERMISSIONS.REPORT_REQUEST_DELETE);
+  const canGenerateFees = hasPermission(PERMISSIONS.FINANCE_GENERATE_FEES);
+
+  const [activeTab, setActiveTab] = useState<"submissions" | "requests">(
+    canViewReports ? "submissions" : "requests"
+  );
   
   // -- Submissions State --
   const [page, setPage] = useState(1);
-  const { data: reportsData, isLoading: reportsLoading } = useAllReports(page, 20);
+  const { data: reportsData, isLoading: reportsLoading } = useAllReports(page, 20, canViewReports);
 
   // -- Summary State --
-  const { data: summaryData, isLoading: summaryLoading } = useReportSummary();
+  const { data: summaryData, isLoading: summaryLoading } = useReportSummary(canViewReports);
 
   // File Viewer & CRV Receipt states
   const [viewerFile, setViewerFile] = useState<{ url: string; name: string } | null>(null);
@@ -51,7 +63,7 @@ export default function ReportsPage() {
 
   // -- Requests State --
   const [requestsPage, setRequestsPage] = useState(1);
-  const { data: requestsData, isLoading: requestsLoading } = useReportRequests(requestsPage, 20);
+  const { data: requestsData, isLoading: requestsLoading } = useReportRequests(requestsPage, 20, canViewRequests);
   
   const [isRequestModalOpen, setRequestModalOpen] = useState(false);
   const [editingRequest, setEditingRequest] = useState<ReportRequestData | null>(null);
@@ -295,7 +307,7 @@ export default function ReportsPage() {
       header: "",
       cell: (row: ReportRequestData) => (
         <div className="flex items-center gap-2 justify-end">
-          {row.feeMode === "AUTO" && (
+          {canGenerateFees && row.feeMode === "AUTO" && (
             <Button
               variant="outline"
               size="sm"
@@ -306,17 +318,19 @@ export default function ReportsPage() {
               Generate Fees
             </Button>
           )}
-          <RowActions
-            mode="menu"
-            actions={[
-              presets.edit({ onClick: () => openEditModal(row), allowed: true }),
-              presets.delete({
-                onClick: () => handleDeleteRequest(row.id),
-                allowed: true,
-                confirm: `Delete report request "${row.title}"?`,
-              }),
-            ]}
-          />
+          {(canUpdateRequest || canDeleteRequest) && (
+            <RowActions
+              mode="menu"
+              actions={[
+                presets.edit({ onClick: () => openEditModal(row), allowed: canUpdateRequest }),
+                presets.delete({
+                  onClick: () => handleDeleteRequest(row.id),
+                  allowed: canDeleteRequest,
+                  confirm: `Delete report request "${row.title}"?`,
+                }),
+              ]}
+            />
+          )}
         </div>
       ),
     },
@@ -331,7 +345,7 @@ export default function ReportsPage() {
             Manage report requests and view member submissions.
           </p>
         </div>
-        {activeTab === "requests" && (
+        {activeTab === "requests" && canCreateRequest && (
           <Button onClick={openCreateModal} className="gap-2">
             <Plus className="h-4 w-4" /> New Request
           </Button>
@@ -339,6 +353,8 @@ export default function ReportsPage() {
       </div>
 
       {/* Dashboard Summary Cards */}
+      {canViewReports && (
+      <>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-xl border border-zinc-200 p-5 shadow-sm flex items-center gap-4">
           <div className="p-3 bg-blue-50 text-blue-600 rounded-lg">
@@ -529,32 +545,38 @@ export default function ReportsPage() {
           )}
         </div>
       </div>
+      </>
+      )}
 
       <div className="flex space-x-1 bg-zinc-100/50 p-1 rounded-xl w-fit border border-zinc-200/50">
-        <button
-          onClick={() => setActiveTab("submissions")}
-          className={`px-4 py-2 text-sm font-medium rounded-lg transition-all ${
-            activeTab === "submissions"
-              ? "bg-white text-blue-600 shadow-sm ring-1 ring-zinc-200"
-              : "text-zinc-500 hover:text-zinc-700 hover:bg-zinc-200/50"
-          }`}
-        >
-          Received Submissions
-        </button>
-        <button
-          onClick={() => setActiveTab("requests")}
-          className={`px-4 py-2 text-sm font-medium rounded-lg transition-all ${
-            activeTab === "requests"
-              ? "bg-white text-blue-600 shadow-sm ring-1 ring-zinc-200"
-              : "text-zinc-500 hover:text-zinc-700 hover:bg-zinc-200/50"
-          }`}
-        >
-          Report Requests
-        </button>
+        {canViewReports && (
+          <button
+            onClick={() => setActiveTab("submissions")}
+            className={`px-4 py-2 text-sm font-medium rounded-lg transition-all ${
+              activeTab === "submissions"
+                ? "bg-white text-blue-600 shadow-sm ring-1 ring-zinc-200"
+                : "text-zinc-500 hover:text-zinc-700 hover:bg-zinc-200/50"
+            }`}
+          >
+            Received Submissions
+          </button>
+        )}
+        {canViewRequests && (
+          <button
+            onClick={() => setActiveTab("requests")}
+            className={`px-4 py-2 text-sm font-medium rounded-lg transition-all ${
+              activeTab === "requests"
+                ? "bg-white text-blue-600 shadow-sm ring-1 ring-zinc-200"
+                : "text-zinc-500 hover:text-zinc-700 hover:bg-zinc-200/50"
+            }`}
+          >
+            Report Requests
+          </button>
+        )}
       </div>
 
       <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden shadow-sm">
-        {activeTab === "submissions" ? (
+        {canViewReports && activeTab === "submissions" ? (
           <>
             <DataTable
               columns={reportColumns}
@@ -573,7 +595,7 @@ export default function ReportsPage() {
               </div>
             )}
           </>
-        ) : (
+        ) : canViewRequests ? (
           <>
             <DataTable
               columns={requestColumns}
@@ -592,6 +614,10 @@ export default function ReportsPage() {
               </div>
             )}
           </>
+        ) : (
+          <div className="p-8 text-center text-sm text-zinc-500">
+            You do not have permission to view reports or report requests.
+          </div>
         )}
       </div>
 

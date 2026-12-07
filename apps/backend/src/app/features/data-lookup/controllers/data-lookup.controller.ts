@@ -3,6 +3,9 @@ import { catchAsync } from "../../../config/error.config";
 import prisma from "../../../config/db.config";
 import { sendPaginatedResponse, sendSuccessResponse } from "../../../shared/helpers/response.helper";
 import { logActivity, ActivityAction, ActivityEntity } from "../../../shared/services/activity.service";
+import AppError from "../../../shared/errors/app.error";
+import { staffHasPermission } from "../../auth/middlewares/auth.middleware";
+import { LookupPermission } from "../../permission/enums/permission.enum";
 
 export const getDataLookups = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
@@ -52,6 +55,33 @@ export const updateDataLookup = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
     const { id } = req.params;
     const { type, category, value, description, note, isDefault, index, isRequired } = req.body;
+
+    const hasGeneralChanges =
+      type !== undefined ||
+      category !== undefined ||
+      value !== undefined ||
+      description !== undefined ||
+      note !== undefined ||
+      isDefault !== undefined ||
+      index !== undefined;
+
+    if (hasGeneralChanges && !staffHasPermission(req, LookupPermission.LOOKUP_UPDATE)) {
+      return next(
+        new AppError("You're not allowed to edit master data lookups (missing: lookup.update)", 403)
+      );
+    }
+
+    if (
+      isRequired !== undefined &&
+      !staffHasPermission(req, LookupPermission.LOOKUP_MANAGE_REQUIRED_DOCS)
+    ) {
+      return next(
+        new AppError(
+          "You're not allowed to change required document rules (missing: lookup.manage_required_docs)",
+          403
+        )
+      );
+    }
 
     const lookup = await prisma.dataLookup.update({
       where: { id },

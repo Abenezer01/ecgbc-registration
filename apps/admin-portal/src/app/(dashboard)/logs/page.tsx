@@ -8,6 +8,7 @@ import {
 import type { Column } from "@/components/ui";
 import { useActivityLogs, type ActivityLog } from "@/hooks/useActivityLogs";
 import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
 
 const PAGE_SIZE = 20;
 
@@ -115,7 +116,7 @@ export default function ActivityLogsPage() {
   const total = data?.total || 0;
 
   // Permission check
-  if (!hasPermission("view_logs")) {
+  if (!hasPermission(PERMISSIONS.LOG_VIEW)) {
     return (
       <div className="flex items-center justify-center h-96">
         <div className="text-center">

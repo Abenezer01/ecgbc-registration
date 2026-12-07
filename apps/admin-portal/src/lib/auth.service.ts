@@ -123,8 +123,11 @@ export const hasPermission = (
   permissionCode: string
 ): boolean => {
   if (isOwner(staff)) return true;
-  if (!staff || !staff.role || !staff.role.permissions) return false;
-  // Type assertion to satisfy TypeScript - we've already checked that role and permissions are defined
+  if (!staff) return false;
+  if (Array.isArray(staff.effectivePermissions)) {
+    return staff.effectivePermissions.includes(permissionCode);
+  }
+  if (!staff.role || !staff.role.permissions) return false;
   const permissions = staff.role.permissions as Permission[];
   return permissions.some((p) => p.codeName === permissionCode);
 };
@@ -137,11 +140,7 @@ export const hasAnyPermission = (
   permissionCodes: string[]
 ): boolean => {
   if (isOwner(staff)) return true;
-  if (!staff || !staff.role || !staff.role.permissions) return false;
-  const permissions = staff.role.permissions as Permission[];
-  return permissionCodes.some((code) => 
-    permissions.some((p) => p.codeName === code)
-  );
+  return permissionCodes.some((code) => hasPermission(staff, code));
 };
 
 /**
@@ -152,11 +151,7 @@ export const hasAllPermissions = (
   permissionCodes: string[]
 ): boolean => {
   if (isOwner(staff)) return true;
-  if (!staff || !staff.role || !staff.role.permissions) return false;
-  const permissions = staff.role.permissions as Permission[];
-  return permissionCodes.every((code) => 
-    permissions.some((p) => p.codeName === code)
-  );
+  return permissionCodes.every((code) => hasPermission(staff, code));
 };
 
 /**
@@ -173,12 +168,10 @@ export const canAccessMembers = (
   staff: Staff | null,
   rbac: RBACScope | null
 ): boolean => {
-  // If owner or has member permission, can access
   if (isOwner(staff)) return true;
-  if (hasAnyPermission(staff, ["add_member", "view_member", "change_member"])) {
+  if (hasAnyPermission(staff, ["member.create", "member.view", "member.update_profile"])) {
     return true;
   }
-  // Check RBAC
   if (rbac && rbac.allowedFellowshipIds && rbac.allowedFellowshipIds.length > 0) {
     return true;
   }

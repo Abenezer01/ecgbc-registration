@@ -6,13 +6,20 @@ import { usePathname } from "next/navigation";
 import { LayoutDashboard, FileText, Settings } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
 
 export default function FinanceLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { hasPermission } = useAuth();
+  const { hasPermission, hasAnyPermission } = useAuth();
 
-  // Protect entire finance section
-  if (!hasPermission("view_finance")) {
+  const canViewSummary = hasPermission(PERMISSIONS.FINANCE_VIEW_SUMMARY);
+  const canViewFees = hasPermission(PERMISSIONS.FINANCE_VIEW_FEES);
+  const canViewSettings = hasAnyPermission([
+    PERMISSIONS.FINANCE_MANAGE_FEE_RULES,
+    PERMISSIONS.FINANCE_MANAGE_PAYMENT_METHODS,
+  ]);
+
+  if (!canViewSummary && !canViewFees && !canViewSettings) {
     return (
       <div className="flex items-center justify-center h-96">
         <div className="text-center">
@@ -21,7 +28,7 @@ export default function FinanceLayout({ children }: { children: React.ReactNode 
             Access Denied
           </h3>
           <p className="text-sm text-zinc-500 dark:text-zinc-400">
-            You don't have permission to view finance data.
+            You don&apos;t have permission to view finance data.
           </p>
         </div>
       </div>
@@ -29,10 +36,10 @@ export default function FinanceLayout({ children }: { children: React.ReactNode 
   }
 
   const tabs = [
-    { name: "Dashboard", href: "/finance", icon: LayoutDashboard },
-    { name: "Reporting Fees", href: "/finance/fees", icon: FileText },
-    { name: "Settings", href: "/finance/settings", icon: Settings },
-  ];
+    { name: "Dashboard", href: "/finance", icon: LayoutDashboard, visible: canViewSummary },
+    { name: "Reporting Fees", href: "/finance/fees", icon: FileText, visible: canViewFees },
+    { name: "Settings", href: "/finance/settings", icon: Settings, visible: canViewSettings },
+  ].filter((t) => t.visible);
 
   return (
     <div className="space-y-6">

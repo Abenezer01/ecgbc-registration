@@ -12,12 +12,32 @@ import {
   RESOURCES,
 } from "../../../config/multer.config";
 import bcrypt from "bcryptjs";
-import { sendSuccessResponse, sendPaginatedResponse } from "../../../shared/helpers/response.helper";
+import {
+  sendSuccessResponse,
+  sendPaginatedResponse,
+} from "../../../shared/helpers/response.helper";
+import { staffHasPermission } from "../../auth/middlewares/auth.middleware";
+import { resolveStaffAccess } from "../../auth/services/rbac.service";
+import { StaffPermission } from "../../permission/enums/permission.enum";
+import { ALL_PERMISSION_CODES } from "../../permission/permission.registry";
+import { RoleType } from "../../role/enums/role-type.enum";
+import {
+  ActivityAction,
+  ActivityEntity,
+  logActivity,
+} from "../../../shared/services/activity.service";
+
 const upload = multerConfig(
   RESOURCES.AVATAR,
   DESTINANTIONS.IMAGE.AVATAR,
   FILTERS.IMAGE
 );
+
+function omitPassword<T extends { password?: any }>(staff: T): Omit<T, "password"> {
+  if (!staff) return staff;
+  const { password: _pw, ...rest } = staff;
+  return rest;
+}
 
 /**
  * Upload Middleware
@@ -25,35 +45,55 @@ const upload = multerConfig(
 export const uploadImage = {
   pre: upload.single("avatar"),
   post: (req: Request, _: Response, next: NextFunction) => {
-    console.log("req.file");
-    console.log(req.file);
-
     if (req.file) {
       req.body.avatar = req.file.filename;
     }
-
     next();
   },
 };
 
 export const getStaffs = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
-    const query = req.query as unknown as GetStaffsQueryParams;
-    const page = query._page || 1;
-    const limit = query._limit || 5;
+    const query = req.query as unknown as GetStaffsQueryParams & { _search?: string };
+    const page = Number(query._page) || 1;
+    const limit = Number(query._limit) || 20;
     const skip = (page - 1) * limit;
+    const search = query._search?.trim();
 
-    const [staffs, total] = await Promise.all([
+    const where: any = search
+      ? {
+          OR: [
+            { firstName: { contains: search } },
+            { lastName: { contains: search } },
+            { fullName: { contains: search } },
+            { email: { contains: search } },
+          ],
+        }
+      : {};
+
+    const [rawStaffs, total] = await Promise.all([
       prisma.staff.findMany({
-        where: {},
-        include: { role: true, state: true },
+        where,
+        include: {
+          role: { include: { type: true } },
+          state: true,
+          fellowships: {
+            include: {
+              fellowship: { select: { id: true, name: true } },
+            },
+          },
+          _count: {
+            select: { permissionOverrides: true },
+          },
+        },
+        orderBy: { createdAt: "desc" },
         take: limit,
         skip,
       }),
-      prisma.staff.count({
-        where: {},
-      }),
+      prisma.staff.count({ where }),
     ]);
+
+    const staffs = rawStaffs.map(omitPassword);
     sendPaginatedResponse(res, { staffs }, { page, limit, total });
   }
 );
@@ -64,24 +104,37 @@ export const getStaff = catchAsync(
       where: {
         id: req.params.id,
       },
-      include: { 
-        role: true, 
+      include: {
+        role: {
+          include: {
+            type: true,
+            permissions: {
+              where: { codeName: { in: ALL_PERMISSION_CODES } },
+              orderBy: [{ sortOrder: "asc" }, { codeName: "asc" }],
+            },
+          },
+        },
         state: true,
         fellowships: {
           include: {
-            fellowship: true
-          }
-        }
+            fellowship: true,
+          },
+        },
+        permissionOverrides: {
+          include: {
+            permission: true,
+          },
+        },
       },
     });
 
     if (!staff) {
       return next(
-        new AppError(`Staff with ID ${req.params.id} does not exist`, 400)
+        new AppError(`Staff with ID ${req.params.id} does not exist`, 404)
       );
     }
 
-    sendSuccessResponse(res, { staff });
+    sendSuccessResponse(res, { staff: omitPassword(staff) });
   }
 );
 
@@ -96,7 +149,25 @@ export const createStaff = catchAsync(
       avatar,
       roleId,
       stateId,
+      allowedMemberTypes,
     } = req.body;
+
+    const targetRole = await prisma.role.findUnique({
+      where: { id: roleId },
+      include: { type: true },
+    });
+    if (!targetRole) {
+      return next(new AppError("Selected role does not exist", 400));
+    }
+    if (
+      targetRole.type?.value === RoleType.OWNER &&
+      !(req as any).isAdminRole
+    ) {
+      return next(
+        new AppError("Only an Owner can create another Owner staff account", 403)
+      );
+    }
+
     const hashedPassword = await bcrypt.hash(password, 10);
     let state: DataLookup;
 
@@ -121,11 +192,22 @@ export const createStaff = catchAsync(
         avatar: avatar ? avatar : "",
         roleId: roleId,
         stateId: state.id,
+        ...(Array.isArray(allowedMemberTypes) ? { allowedMemberTypes } : {}),
       },
-      include: { role: true, state: true },
+      include: { role: { include: { type: true } }, state: true },
     });
 
-    sendSuccessResponse(res, { staff });
+    await logActivity(
+      {
+        action: ActivityAction.CREATE,
+        entity: ActivityEntity.STAFF,
+        entityId: staff.id,
+        description: `Created staff account "${staff.fullName}" (${staff.email}) with role "${targetRole.name}"`,
+      },
+      req
+    );
+
+    sendSuccessResponse(res, { staff: omitPassword(staff) });
   }
 );
 
@@ -140,18 +222,68 @@ export const updateStaff = catchAsync(
       avatar,
       roleId,
       stateId,
+      allowedMemberTypes,
     } = req.body;
 
-    let updatedData: any = {};
+    const existing = await prisma.staff.findUnique({
+      where: { id: req.params.id },
+      include: { role: { include: { type: true } } },
+    });
+    if (!existing) {
+      return next(
+        new AppError(`Staff with ID ${req.params.id} does not exist`, 404)
+      );
+    }
+
+    const isSelfProfileUpdate =
+      (req as any).staff?.id === req.params.id &&
+      !staffHasPermission(req, StaffPermission.STAFF_UPDATE);
+
+    if (roleId && roleId !== existing.roleId) {
+      if (isSelfProfileUpdate || !staffHasPermission(req, StaffPermission.STAFF_ASSIGN_ROLE)) {
+        return next(
+          new AppError(
+            "You're not allowed to change a staff member's role (missing: staff.assign_role)",
+            403
+          )
+        );
+      }
+
+      const targetRole = await prisma.role.findUnique({
+        where: { id: roleId },
+        include: { type: true },
+      });
+      if (!targetRole) {
+        return next(new AppError("Selected role does not exist", 400));
+      }
+      if (
+        (targetRole.type?.value === RoleType.OWNER ||
+          existing.role?.type?.value === RoleType.OWNER) &&
+        !(req as any).isAdminRole
+      ) {
+        return next(
+          new AppError("Only an Owner can assign or modify an Owner role", 403)
+        );
+      }
+    }
+
+    const updatedData: any = {};
     if (firstName) updatedData.firstName = firstName;
     if (lastName) updatedData.lastName = lastName;
+    if (firstName || lastName) {
+      updatedData.fullName = `${firstName || existing.firstName} ${
+        lastName || existing.lastName
+      }`.trim();
+    }
     if (email) updatedData.email = email;
-    if (phoneNumber) updatedData.phoneNumber = phoneNumber;
+    if (phoneNumber !== undefined) updatedData.phoneNumber = phoneNumber;
     if (avatar) updatedData.avatar = avatar;
     if (password) updatedData.password = await bcrypt.hash(password, 10);
-    if (stateId) updatedData.stateId = stateId;
-    if (roleId) updatedData.roleId = roleId;
-    // console.log(`updatedData `, updatedData);
+    if (stateId && !isSelfProfileUpdate) updatedData.stateId = stateId;
+    if (roleId && !isSelfProfileUpdate) updatedData.roleId = roleId;
+    if (allowedMemberTypes !== undefined && !isSelfProfileUpdate) {
+      updatedData.allowedMemberTypes = allowedMemberTypes;
+    }
 
     const staff = await prisma.staff.update({
       where: { id: req.params.id },
@@ -169,75 +301,286 @@ export const updateStaff = catchAsync(
           },
         },
         state: true,
+        fellowships: {
+          include: {
+            fellowship: true,
+          },
+        },
       },
     });
-    if (!staff) {
-      return next(
-        new AppError(`Staff with ID ${req.params.id} does not exist`, 400)
-      );
-    }
-    sendSuccessResponse(res, { staff });
+
+    await logActivity(
+      {
+        action: ActivityAction.UPDATE,
+        entity: ActivityEntity.STAFF,
+        entityId: staff.id,
+        description: `Updated staff account "${staff.fullName || staff.email}"`,
+        metadata: {
+          roleChanged: Boolean(roleId && roleId !== existing.roleId),
+        },
+      },
+      req
+    );
+
+    sendSuccessResponse(res, { staff: omitPassword(staff) });
   }
 );
 
-export const getStaffStats = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
-  const staffId = req.params.id;
+export const deleteStaff = catchAsync(
+  async (req: Request, res: Response, next: NextFunction) => {
+    const targetId = req.params.id;
+    const callerId = (req as any).staff?.id;
 
-  // Total members created by staff (from Activity)
-  const totalMembersRegistered = await prisma.activity.count({
-    where: { performedBy: staffId, action: 'CREATE', entity: 'MEMBER' },
-  });
-
-  // Total reports processed by staff (from ActionState)
-  const totalReportsProcessed = await prisma.activity.count({
-    where: { performedBy: staffId, action: { in: ['CREATE', 'UPDATE'] }, entity: 'REPORT' },
-  });
-
-  // Name Reservations requested by staff
-  const totalNamesRequested = await prisma.nameReservation.count({
-    where: { requestedBy: staffId },
-  });
-
-  // Name Reservations reviewed by staff
-  const totalNamesReviewed = await prisma.nameReservation.count({
-    where: { reviewedBy: staffId },
-  });
-
-  sendSuccessResponse(res, { 
-    totalMembersRegistered,
-    totalReportsProcessed,
-    totalNamesRequested,
-    totalNamesReviewed
-  });
-});
-
-export const getStaffLogs = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
-  const staffId = req.params.id;
-  const page = parseInt(req.query.page as string) || 1;
-  const limit = parseInt(req.query.limit as string) || 20;
-  const skip = (page - 1) * limit;
-
-  const logs = await prisma.activity.findMany({
-    where: { performedBy: staffId },
-    orderBy: { createdAt: 'desc' },
-    skip,
-    take: limit,
-  });
-
-  const total = await prisma.activity.count({
-    where: { performedBy: staffId },
-  });
-
-  sendSuccessResponse(res, { 
-    logs,
-    pagination: {
-      page,
-      limit,
-      total,
-      totalPages: Math.ceil(total / limit)
+    if (callerId === targetId) {
+      return next(new AppError("You cannot deactivate or delete your own account.", 400));
     }
-  });
-});
+
+    const existing = await prisma.staff.findUnique({
+      where: { id: targetId },
+      include: { role: { include: { type: true } } },
+    });
+    if (!existing) {
+      return next(new AppError(`Staff with ID ${targetId} does not exist`, 404));
+    }
+
+    if (existing.role?.type?.value === RoleType.OWNER && !(req as any).isAdminRole) {
+      return next(new AppError("Only an Owner can deactivate an Owner account.", 403));
+    }
+
+    const inactiveState = await prisma.dataLookup.findUnique({
+      where: { value: CommonObjectState.IN_ACTIVE },
+    });
+
+    if (!inactiveState) {
+      return next(new AppError("IN_ACTIVE state lookup not found", 500));
+    }
+
+    const updated = await prisma.staff.update({
+      where: { id: targetId },
+      data: { stateId: inactiveState.id },
+      include: { state: true, role: true },
+    });
+
+    await logActivity(
+      {
+        action: ActivityAction.DELETE,
+        entity: ActivityEntity.STAFF,
+        entityId: targetId,
+        description: `Deactivated staff account "${existing.fullName || existing.email}"`,
+      },
+      req
+    );
+
+    sendSuccessResponse(res, { staff: omitPassword(updated), deactivated: true });
+  }
+);
+
+export const getStaffPermissions = catchAsync(
+  async (req: Request, res: Response, next: NextFunction) => {
+    const staffId = req.params.id;
+    const access = await resolveStaffAccess(staffId);
+    if (!access) {
+      return next(new AppError(`Staff with ID ${staffId} does not exist`, 404));
+    }
+
+    const rawStaff = await prisma.staff.findUnique({
+      where: { id: staffId },
+      select: {
+        id: true,
+        allowedMemberTypes: true,
+        permissionOverrides: {
+          include: {
+            permission: true,
+          },
+          orderBy: { createdAt: "asc" },
+        },
+      },
+    });
+
+    sendSuccessResponse(res, {
+      staffId,
+      role: access.staff.role
+        ? {
+            id: access.staff.role.id,
+            name: access.staff.role.name,
+            type: access.staff.role.type,
+          }
+        : null,
+      basePermissions: access.staff.role?.basePermissions || access.staff.role?.permissions || [],
+      permissionOverrides: rawStaff?.permissionOverrides || [],
+      effectivePermissions: access.effectivePermissionCodes,
+      allowedMemberTypes: rawStaff?.allowedMemberTypes ?? null,
+    });
+  }
+);
+
+export const updateStaffPermissions = catchAsync(
+  async (req: Request, res: Response, next: NextFunction) => {
+    const staffId = req.params.id;
+    const { overrides, allowedMemberTypes } = req.body as {
+      overrides?: Array<{ permissionId: string; effect: "GRANT" | "DENY"; reason?: string }>;
+      allowedMemberTypes?: string[] | null;
+    };
+
+    const existing = await prisma.staff.findUnique({
+      where: { id: staffId },
+      include: { role: { include: { type: true } } },
+    });
+    if (!existing) {
+      return next(new AppError(`Staff with ID ${staffId} does not exist`, 404));
+    }
+
+    if (existing.role?.type?.value === RoleType.OWNER && !(req as any).isAdminRole) {
+      return next(
+        new AppError("Only an Owner can modify permissions for an Owner account", 403)
+      );
+    }
+
+    if (overrides !== undefined && !Array.isArray(overrides)) {
+      return next(new AppError("overrides must be an array", 400));
+    }
+
+    if (overrides) {
+      for (const item of overrides) {
+        if (!item.permissionId || !["GRANT", "DENY"].includes(item.effect)) {
+          return next(
+            new AppError(
+              "Each override must include a valid permissionId and effect ('GRANT' or 'DENY')",
+              400
+            )
+          );
+        }
+      }
+    }
+
+    await prisma.$transaction(async (tx) => {
+      if (overrides !== undefined) {
+        await tx.staffPermissionOverride.deleteMany({
+          where: { staffId },
+        });
+        if (overrides.length > 0) {
+          await tx.staffPermissionOverride.createMany({
+            data: overrides.map((ov) => ({
+              staffId,
+              permissionId: ov.permissionId,
+              effect: ov.effect,
+              reason: ov.reason?.trim() || null,
+            })),
+          });
+        }
+      }
+
+      if (allowedMemberTypes !== undefined) {
+        await tx.staff.update({
+          where: { id: staffId },
+          data: {
+            allowedMemberTypes:
+              Array.isArray(allowedMemberTypes) && allowedMemberTypes.length > 0
+                ? allowedMemberTypes
+                : null,
+          },
+        });
+      }
+    });
+
+    await logActivity(
+      {
+        action: ActivityAction.UPDATE,
+        entity: ActivityEntity.STAFF,
+        entityId: staffId,
+        description: `Updated permission overrides (${overrides?.length ?? "unchanged"}) and scopes for "${existing.fullName || existing.email}"`,
+        metadata: {
+          overrideCount: overrides?.length,
+          allowedMemberTypes,
+        },
+      },
+      req
+    );
+
+    const updatedAccess = await resolveStaffAccess(staffId);
+    const updatedRaw = await prisma.staff.findUnique({
+      where: { id: staffId },
+      select: {
+        allowedMemberTypes: true,
+        permissionOverrides: { include: { permission: true } },
+      },
+    });
+
+    sendSuccessResponse(res, {
+      staffId,
+      basePermissions:
+        updatedAccess?.staff.role?.basePermissions ||
+        updatedAccess?.staff.role?.permissions ||
+        [],
+      permissionOverrides: updatedRaw?.permissionOverrides || [],
+      effectivePermissions: updatedAccess?.effectivePermissionCodes || [],
+      allowedMemberTypes: updatedRaw?.allowedMemberTypes ?? null,
+    });
+  }
+);
+
+export const getStaffStats = catchAsync(
+  async (req: Request, res: Response, next: NextFunction) => {
+    const staffId = req.params.id;
+
+    const totalMembersRegistered = await prisma.activity.count({
+      where: { performedBy: staffId, action: "CREATE", entity: "MEMBER" },
+    });
+
+    const totalReportsProcessed = await prisma.activity.count({
+      where: {
+        performedBy: staffId,
+        action: { in: ["CREATE", "UPDATE"] },
+        entity: "REPORT",
+      },
+    });
+
+    const totalNamesRequested = await prisma.nameReservation.count({
+      where: { requestedBy: staffId },
+    });
+
+    const totalNamesReviewed = await prisma.nameReservation.count({
+      where: { reviewedBy: staffId },
+    });
+
+    sendSuccessResponse(res, {
+      totalMembersRegistered,
+      totalReportsProcessed,
+      totalNamesRequested,
+      totalNamesReviewed,
+    });
+  }
+);
+
+export const getStaffLogs = catchAsync(
+  async (req: Request, res: Response, next: NextFunction) => {
+    const staffId = req.params.id;
+    const page = parseInt(req.query.page as string) || 1;
+    const limit = parseInt(req.query.limit as string) || 20;
+    const skip = (page - 1) * limit;
+
+    const logs = await prisma.activity.findMany({
+      where: { performedBy: staffId },
+      orderBy: { createdAt: "desc" },
+      skip,
+      take: limit,
+    });
+
+    const total = await prisma.activity.count({
+      where: { performedBy: staffId },
+    });
+
+    sendSuccessResponse(res, {
+      logs,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+    });
+  }
+);
 
 export const getStaffFellowships = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
@@ -253,7 +596,7 @@ export const getStaffFellowships = catchAsync(
     });
 
     sendSuccessResponse(res, {
-      staff,
+      staff: omitPassword(staff),
       fellowships: staffFellowships.map((sf) => sf.fellowship),
     });
   }
@@ -278,6 +621,16 @@ export const assignStaffFellowships = catchAsync(
       )
     );
 
+    await logActivity(
+      {
+        action: ActivityAction.UPDATE,
+        entity: ActivityEntity.STAFF,
+        entityId: staffId,
+        description: `Assigned ${created.length} fellowship(s) to staff`,
+      },
+      req
+    );
+
     sendSuccessResponse(res, { assigned: created.length });
   }
 );
@@ -297,6 +650,16 @@ export const updateStaffFellowships = catchAsync(
       fellowshipIds.map((fellowshipId) =>
         prisma.staffFellowship.create({ data: { staffId, fellowshipId } })
       )
+    );
+
+    await logActivity(
+      {
+        action: ActivityAction.UPDATE,
+        entity: ActivityEntity.STAFF,
+        entityId: staffId,
+        description: `Updated staff fellowship scope (${created.length} fellowships)`,
+      },
+      req
     );
 
     sendSuccessResponse(res, { assigned: created.length });

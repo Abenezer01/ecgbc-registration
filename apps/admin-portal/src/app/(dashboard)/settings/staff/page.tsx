@@ -13,6 +13,7 @@ import { useStaffList, useCreateStaff, useDeleteStaff, useUpdateStaff, useUpdate
 import { useRoles } from "@/hooks/useRoles";
 import { useFellowships } from "@/hooks/useFellowships";
 import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
 import type { Staff } from "@/types";
 
 const PAGE_SIZE = 20;
@@ -26,9 +27,9 @@ export default function StaffPage() {
   const [editTarget, setEditTarget] = useState<Staff | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Staff | null>(null);
 
-  const canAdd    = hasPermission("add_staff");
-  const canEdit   = hasPermission("change_staff");
-  const canDelete = hasPermission("delete_staff");
+  const canAdd    = hasPermission(PERMISSIONS.STAFF_CREATE);
+  const canEdit   = hasPermission(PERMISSIONS.STAFF_UPDATE);
+  const canDelete = hasPermission(PERMISSIONS.STAFF_DELETE);
 
   const handleSearch = (val: string) => {
     setSearch(val);
@@ -106,11 +107,21 @@ export default function StaffPage() {
       key: "status",
       header: "Status",
       cell: (row) => {
-        const isActive = row.state?.value !== "INACTIVE";
+        const isActive =
+          row.state?.value !== "INACTIVE" &&
+          row.state?.value !== "object_state_inactive";
+        const overrideCount = row._count?.permissionOverrides ?? 0;
         return (
-          <Badge variant={isActive ? "success" : "danger"}>
-            {isActive ? "Active" : "Inactive"}
-          </Badge>
+          <div className="flex items-center gap-1.5">
+            <Badge variant={isActive ? "success" : "danger"}>
+              {isActive ? "Active" : "Inactive"}
+            </Badge>
+            {overrideCount > 0 && (
+              <Badge variant="outline" className="text-[10px]">
+                +{overrideCount} override{overrideCount === 1 ? "" : "s"}
+              </Badge>
+            )}
+          </div>
         );
       },
     },
@@ -325,6 +336,9 @@ function CreateStaffModal({ open, onClose }: { open: boolean; onClose: () => voi
 
 // ─── Edit Staff Modal ──────────────────────────────────────────────────────────
 function EditStaffModal({ open, staff, onClose }: { open: boolean; staff: Staff; onClose: () => void }) {
+  const { hasPermission } = useAuth();
+  const canAssignRole = hasPermission(PERMISSIONS.STAFF_ASSIGN_ROLE);
+  const canAssignFellowships = hasPermission(PERMISSIONS.STAFF_ASSIGN_FELLOWSHIPS);
   const { data: roles } = useRoles();
   const { data: fellowshipsData } = useFellowships({ limit: 1000 });
   const { mutateAsync: updateStaff, isPending } = useUpdateStaff();
@@ -361,13 +375,25 @@ function EditStaffModal({ open, staff, onClose }: { open: boolean; staff: Staff;
     if (!validate()) return;
     try {
       // Update staff basic info
-      await updateStaff({ id: staff.id, ...form });
+      const updatePayload: any = {
+        id: staff.id,
+        firstName: form.firstName,
+        lastName: form.lastName,
+        email: form.email,
+        phoneNumber: form.phoneNumber,
+      };
+      if (canAssignRole && form.roleId && form.roleId !== staff.roleId) {
+        updatePayload.roleId = form.roleId;
+      }
+      await updateStaff(updatePayload);
       
-      // Update fellowship assignments
-      await updateFellowships({ 
-        staffId: staff.id, 
-        fellowshipIds: selectedFellowships 
-      });
+      // Update fellowship assignments if permitted
+      if (canAssignFellowships) {
+        await updateFellowships({ 
+          staffId: staff.id, 
+          fellowshipIds: selectedFellowships 
+        });
+      }
       
       onClose();
     } catch {}
@@ -396,8 +422,8 @@ function EditStaffModal({ open, staff, onClose }: { open: boolean; staff: Staff;
           <FormField id="ef-phone" label="Phone number">
             <PhoneInput id="ef-phone" value={form.phoneNumber} onChange={(val) => setForm((p) => ({ ...p, phoneNumber: val }))} />
           </FormField>
-          <FormField id="ef-role" label="Role">
-            <Select id="ef-role" value={form.roleId} onChange={set("roleId")} placeholder="Select role…">
+          <FormField id="ef-role" label="Role" hint={!canAssignRole ? "Requires staff.assign_role permission to change" : undefined}>
+            <Select id="ef-role" value={form.roleId} onChange={set("roleId")} placeholder="Select role…" disabled={!canAssignRole}>
               {(roles ?? []).map((r: any) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </Select>
           </FormField>
@@ -405,15 +431,21 @@ function EditStaffModal({ open, staff, onClose }: { open: boolean; staff: Staff;
         <FormField 
           id="ef-fellowships" 
           label="Fellowship Assignments" 
-          hint="Assign fellowships this staff member can manage (leave empty for admin full access)"
+          hint={canAssignFellowships ? "Assign fellowships this staff member can manage (leave empty for admin full access)" : "Requires staff.assign_fellowships permission to edit"}
         >
-          <MultiSelect
-            options={fellowshipOptions}
-            value={selectedFellowships}
-            onChange={setSelectedFellowships}
-            placeholder="Select fellowships..."
-            searchPlaceholder="Search fellowships..."
-          />
+          {canAssignFellowships ? (
+            <MultiSelect
+              options={fellowshipOptions}
+              value={selectedFellowships}
+              onChange={setSelectedFellowships}
+              placeholder="Select fellowships..."
+              searchPlaceholder="Search fellowships..."
+            />
+          ) : (
+            <p className="text-xs text-zinc-500 py-2">
+              {selectedFellowships.length} fellowship(s) assigned.
+            </p>
+          )}
         </FormField>
         <ModalFooter>
           <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>

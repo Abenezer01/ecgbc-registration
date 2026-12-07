@@ -211,10 +211,16 @@ app.use(errorController);
  */
 import cron from "node-cron";
 import { runExpiringFilesNotificationJob } from "./scripts/notify-expiring-files";
+import { syncPermissionsFromRegistry } from "./app/features/permission/permission-sync.service";
 
 const PORT = env.PORT;
 app.listen(PORT, "0.0.0.0", () => {
   consola.success(`Server running on port ${PORT} and listening on 0.0.0.0`);
+
+  // Sync canonical granular permissions and migrate any legacy role permissions on startup
+  syncPermissionsFromRegistry().catch((err) => {
+    consola.error("Startup permission sync failed:", err);
+  });
 
   // Expiring files notification job runs daily at 8:00 AM
   cron.schedule("0 8 * * *", () => {

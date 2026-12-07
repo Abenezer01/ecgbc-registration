@@ -16,7 +16,7 @@ export interface ReportRequestData {
   };
 }
 
-export function useReportRequests(page = 1, limit = 20) {
+export function useReportRequests(page = 1, limit = 20, enabled = true) {
   return useQuery<{ requests: ReportRequestData[]; total: number }>({
     queryKey: ["report-requests", page, limit],
     queryFn: async () => {
@@ -26,6 +26,7 @@ export function useReportRequests(page = 1, limit = 20) {
       const { data, meta } = extractPaginatedData(res);
       return { requests: (data as any).requests || [], total: meta?.total ?? 0 };
     },
+    enabled,
   });
 }
 

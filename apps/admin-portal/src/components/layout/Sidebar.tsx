@@ -22,30 +22,31 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { useTheme } from "@/context/ThemeContext";
 import { Avatar } from "@/components/ui";
+import { PERMISSIONS } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
 interface NavItem {
   name: string;
   href: string;
   icon: React.ElementType;
-  permission?: string;
+  permissions?: string[];
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { name: "Dashboard",     href: "/dashboard",   icon: LayoutDashboard, permission: "view_dashboard" },
-  { name: "Applications",  href: "/applications", icon: FileSignature, permission: "view_member" },
-  { name: "Members",       href: "/members",      icon: Users, permission: "view_member" },
-  { name: "Fellowships",   href: "/fellowships",  icon: Building2, permission: "view_fellowship" },
-  { name: "Reports",       href: "/reports",      icon: FileText, permission: "view_report" },
-  { name: "Finance",       href: "/finance",      icon: DollarSign, permission: "view_finance" },
-  { name: "Master Data",   href: "/lookup",       icon: Database,   permission: "view_permission" },
-  { name: "Activity Logs", href: "/logs",         icon: History,    permission: "view_logs" },
-  { name: "Name Check",    href: "/name-reservation", icon: ShieldAlert, permission: "view_member" },
+  { name: "Dashboard",     href: "/dashboard",        icon: LayoutDashboard, permissions: [PERMISSIONS.DASHBOARD_VIEW] },
+  { name: "Applications",  href: "/applications",     icon: FileSignature,   permissions: [PERMISSIONS.APPLICATION_VIEW, PERMISSIONS.CLOSURE_REQUEST_VIEW] },
+  { name: "Members",       href: "/members",          icon: Users,           permissions: [PERMISSIONS.MEMBER_VIEW] },
+  { name: "Fellowships",   href: "/fellowships",      icon: Building2,       permissions: [PERMISSIONS.FELLOWSHIP_VIEW] },
+  { name: "Reports",       href: "/reports",          icon: FileText,        permissions: [PERMISSIONS.REPORT_VIEW, PERMISSIONS.REPORT_REQUEST_VIEW] },
+  { name: "Finance",       href: "/finance",          icon: DollarSign,      permissions: [PERMISSIONS.FINANCE_VIEW_SUMMARY, PERMISSIONS.FINANCE_VIEW_FEES] },
+  { name: "Master Data",   href: "/lookup",           icon: Database,        permissions: [PERMISSIONS.LOOKUP_VIEW] },
+  { name: "Activity Logs", href: "/logs",             icon: History,         permissions: [PERMISSIONS.LOG_VIEW] },
+  { name: "Name Check",    href: "/name-reservation", icon: ShieldAlert,     permissions: [PERMISSIONS.NAME_RESERVATION_VIEW] },
 ];
 
 export function Sidebar() {
   const pathname = usePathname();
-  const { logout, hasPermission, staff } = useAuth();
+  const { logout, hasAnyPermission, staff } = useAuth();
   const { resolvedTheme, setTheme } = useTheme();
 
   const toggleTheme = () => setTheme(resolvedTheme === "dark" ? "light" : "dark");
@@ -104,12 +105,12 @@ export function Sidebar() {
           Menu
         </p>
         {NAV_ITEMS.map((item) => {
-          if (item.permission && !hasPermission(item.permission)) return null;
+          if (item.permissions && !hasAnyPermission(item.permissions)) return null;
           return navLink(item);
         })}
 
         {/* System section */}
-        {(hasPermission("view_role") || hasPermission("view_staff")) && (
+        {hasAnyPermission([PERMISSIONS.ROLE_VIEW, PERMISSIONS.STAFF_VIEW, PERMISSIONS.API_KEY_VIEW]) && (
           <div className="pt-3 mt-3 border-t border-zinc-100 dark:border-zinc-800/80">
             <p className="px-2 mb-2 text-[10px] font-semibold uppercase tracking-widest text-zinc-400 dark:text-zinc-600">
               System

@@ -25,6 +25,8 @@ import {
 import { Button, Spinner } from "@/components/ui";
 import { useMember } from "@/hooks/useMembers";
 import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
+import { useMemberProfileTabs } from "../../components/useMemberProfileTabs";
 import { useMemberTransfers } from "@/hooks/useMemberTransfers";
 import api from "@/lib/api";
 import { toast } from "react-hot-toast";
@@ -84,23 +86,10 @@ export default function MemberLineagePage() {
   const { data: transfersData, refetch: refetchTransfers } = useMemberTransfers(id);
   const transfers = transfersData?.transfers || [];
 
-  const canEdit = hasPermission("change_member");
-  const canViewFiles = hasPermission("view_file") || hasPermission("view_member");
-  const canViewReports = hasPermission("view_report") || hasPermission("view_member");
-  const canManageUsers = hasPermission("view_church_user") || hasPermission("view_member");
-  const canDeactivate = hasPermission("deactivate_member") || hasPermission("delete_member");
-
-  const tabs = [
-    { id: "overview", label: "Overview", icon: <User />, path: `/members/${id}/overview` },
-    { id: "reports", label: "Reports", icon: <FileText />, path: `/members/${id}/reports`, visible: canViewReports },
-    { id: "documents", label: "Documents", icon: <FolderOpen />, path: `/members/${id}/documents`, visible: canViewFiles },
-    { id: "church-users", label: "Church Users", icon: <Users />, path: `/members/${id}/church-users`, visible: canManageUsers },
-    { id: "history", label: "History", icon: <History />, path: `/members/${id}/history` },
-    { id: "lineage", label: "Lineage", icon: <GitFork />, path: `/members/${id}/lineage` },
-    { id: "settings", label: "Settings", icon: <ShieldAlert />, path: `/members/${id}/settings`, visible: canDeactivate },
-  ];
-
-  const visibleTabs = tabs.filter((t) => t.visible !== false);
+  const { visibleTabs } = useMemberProfileTabs(id);
+  const canTransfer = hasPermission(PERMISSIONS.MEMBER_TRANSFER);
+  const canMerge = hasPermission(PERMISSIONS.MEMBER_MERGE);
+  const canSplit = hasPermission(PERMISSIONS.MEMBER_SPLIT);
   const currentPath = `/members/${id}/lineage`;
 
   const fetchLineage = async () => {
@@ -172,32 +161,38 @@ export default function MemberLineagePage() {
               </p>
             </div>
 
-            {canEdit && (
+            {(canTransfer || canMerge || canSplit) && (
               <div className="flex items-center gap-2.5 flex-wrap">
-                <Button
-                  variant="outline"
-                  onClick={() => setTransferModalOpen(true)}
-                  className="text-teal-700 dark:text-teal-400 border-teal-300 dark:border-teal-700 hover:bg-teal-50 dark:hover:bg-teal-950/20"
-                >
-                  <ArrowRightLeft className="mr-1.5 h-4 w-4 text-teal-600" />
-                  Transfer Fellowship
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => setMergeModalOpen(true)}
-                  className="text-amber-700 dark:text-amber-400 border-amber-300 dark:border-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/20"
-                >
-                  <GitMerge className="mr-1.5 h-4 w-4 text-amber-600" />
-                  Merge Into This Church
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => setSplitModalOpen(true)}
-                  className="text-purple-700 dark:text-purple-400 border-purple-300 dark:border-purple-700 hover:bg-purple-50 dark:hover:bg-purple-950/20"
-                >
-                  <GitFork className="mr-1.5 h-4 w-4 text-purple-600" />
-                  Split / Branch Daughters
-                </Button>
+                {canTransfer && (
+                  <Button
+                    variant="outline"
+                    onClick={() => setTransferModalOpen(true)}
+                    className="text-teal-700 dark:text-teal-400 border-teal-300 dark:border-teal-700 hover:bg-teal-50 dark:hover:bg-teal-950/20"
+                  >
+                    <ArrowRightLeft className="mr-1.5 h-4 w-4 text-teal-600" />
+                    Transfer Fellowship
+                  </Button>
+                )}
+                {canMerge && (
+                  <Button
+                    variant="outline"
+                    onClick={() => setMergeModalOpen(true)}
+                    className="text-amber-700 dark:text-amber-400 border-amber-300 dark:border-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/20"
+                  >
+                    <GitMerge className="mr-1.5 h-4 w-4 text-amber-600" />
+                    Merge Into This Church
+                  </Button>
+                )}
+                {canSplit && (
+                  <Button
+                    variant="outline"
+                    onClick={() => setSplitModalOpen(true)}
+                    className="text-purple-700 dark:text-purple-400 border-purple-300 dark:border-purple-700 hover:bg-purple-50 dark:hover:bg-purple-950/20"
+                  >
+                    <GitFork className="mr-1.5 h-4 w-4 text-purple-600" />
+                    Split / Branch Daughters
+                  </Button>
+                )}
               </div>
             )}
           </div>

@@ -36,9 +36,73 @@ export interface Report {
 }
 
 export interface Permission {
+  id: string;
+  codeName: string;
+  module?: string;
+  moduleLabel?: string;
+  label?: string;
+  description?: string;
+  actionType?: string;
+  riskLevel?: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  dependsOn?: string[];
+  endpoints?: string[];
+  sortOrder?: number;
+}
+
+export interface PermissionModuleMeta {
+  key: string;
+  label: string;
+  description: string;
+  icon: string;
+  sortOrder: number;
+}
+
+export interface RoleTemplate {
+  key: string;
+  name: string;
+  description: string;
+  badgeColor: string;
+  permissions: string[];
+}
+
+export interface Role {
+  id: string;
+  name: string;
+  description?: string;
+  type?: {
+    id?: string;
+    value?: string;
+    description?: string;
+  };
+  state?: {
+    id?: string;
+    value?: string;
+    description?: string;
+  };
+  permissions?: Permission[];
+  _count?: {
+    staffs: number;
+  };
+  staffs?: Array<{
+    id: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+    phoneNumber?: string;
+    avatar?: string;
+    state?: { value?: string; description?: string };
+    fellowships?: Array<{ fellowship?: { id: string; name: string } }>;
+  }>;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface StaffPermissionOverride {
   id?: string;
-  codeName?: string;
-  name?: string;
+  permissionId: string;
+  effect: "GRANT" | "DENY";
+  reason?: string | null;
+  permission?: Permission;
 }
 
 export interface AuthData {
@@ -79,6 +143,12 @@ export interface Staff {
     };
   };
   roleId?: string;
+  effectivePermissions?: string[];
+  allowedMemberTypes?: string[] | null;
+  permissionOverrides?: StaffPermissionOverride[];
+  _count?: {
+    permissionOverrides?: number;
+  };
   state?: {
     value?: string;
     description?: string;

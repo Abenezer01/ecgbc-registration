@@ -19,6 +19,7 @@ import { useMemberStats } from "@/hooks/useMemberStats";
 import { useFellowships } from "@/hooks/useFellowships";
 import { useDataLookups } from "@/hooks/useDataLookups";
 import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
 import type { Member } from "@/types";
 import { useDeleteMember } from "@/hooks/useDeleteMember";
 import {
@@ -62,11 +63,17 @@ const DEFAULT_FILTERS: MembersFilters = {
 export default function MembersPage() {
   const router = useRouter();
   const { staff, rbac, hasPermission } = useAuth();
-  const canDeleteMember = hasPermission("delete_member");
-  const canExport = hasPermission("view_member");
+  const canDeleteMember = hasPermission(PERMISSIONS.MEMBER_HARD_DELETE);
+  const canExport = hasPermission(PERMISSIONS.MEMBER_EXPORT);
+  const canCheckDuplicates = hasPermission(PERMISSIONS.MEMBER_CHECK_DUPLICATES);
+  const canCreateMember = hasPermission(PERMISSIONS.MEMBER_CREATE);
+  const canTransfer = hasPermission(PERMISSIONS.MEMBER_TRANSFER);
+  const canMerge = hasPermission(PERMISSIONS.MEMBER_MERGE);
+  const canSplit = hasPermission(PERMISSIONS.MEMBER_SPLIT);
+  const canSubmitClosure = hasPermission(PERMISSIONS.CLOSURE_REQUEST_SUBMIT);
+  const canOpenOperationsMenu = canTransfer || canMerge || canSplit || canSubmitClosure;
   const staffIsOwner = staff?.role?.type?.value === "role_type_owner";
-  const canEditMember = hasPermission("change_member") || staffIsOwner;
-  const canDeactivate = hasPermission("deactivate_member") || canDeleteMember || staffIsOwner;
+  const canDeactivate = canSubmitClosure;
 
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [addOpen, setAddOpen] = useState(false);
@@ -152,25 +159,33 @@ export default function MembersPage() {
   const tableColumns = useMemo(() => {
     return getColumns({
       onView: (row) => router.push(`/members/${row.id}`),
-      onTransfer: (row) => {
-        setTransferTarget(row);
-        setTransferModalOpen(true);
-      },
-      onMerge: (row) => {
-        setMergeTarget(row);
-        setMergeInitialChurches([]);
-        setMergeModalOpen(true);
-      },
-      onSplit: (row) => {
-        setSplitTarget(row);
-        setSplitModalOpen(true);
-      },
-      onClosure: (row) => {
-        setClosureTarget(row);
-        setClosureModalOpen(true);
-      },
+      onTransfer: canTransfer
+        ? (row) => {
+            setTransferTarget(row);
+            setTransferModalOpen(true);
+          }
+        : undefined,
+      onMerge: canMerge
+        ? (row) => {
+            setMergeTarget(row);
+            setMergeInitialChurches([]);
+            setMergeModalOpen(true);
+          }
+        : undefined,
+      onSplit: canSplit
+        ? (row) => {
+            setSplitTarget(row);
+            setSplitModalOpen(true);
+          }
+        : undefined,
+      onClosure: canSubmitClosure
+        ? (row) => {
+            setClosureTarget(row);
+            setClosureModalOpen(true);
+          }
+        : undefined,
     });
-  }, [router]);
+  }, [router, canTransfer, canMerge, canSplit, canSubmitClosure]);
 
   // Only show member rows — fellowships have their own dedicated page
   const displayRows = useMemo(() => {
@@ -350,21 +365,23 @@ export default function MembersPage() {
             <Button variant="outline" size="icon" onClick={() => refetch()} disabled={isFetching} aria-label="Refresh">
               <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
             </Button>
-            <Button
-              variant="outline"
-              onClick={() => router.push("/members/duplicates")}
-              className="text-amber-700 dark:text-amber-400 border-amber-300 dark:border-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/30"
-            >
-              <ShieldAlert className="mr-2 h-4 w-4 text-amber-600 dark:text-amber-400" />
-              Duplicate Audit
-            </Button>
+            {canCheckDuplicates && (
+              <Button
+                variant="outline"
+                onClick={() => router.push("/members/duplicates")}
+                className="text-amber-700 dark:text-amber-400 border-amber-300 dark:border-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+              >
+                <ShieldAlert className="mr-2 h-4 w-4 text-amber-600 dark:text-amber-400" />
+                Duplicate Audit
+              </Button>
+            )}
             {canExport && (
               <Button variant="outline" onClick={handleExportAll} disabled={downloading}>
                 <Download className="mr-2 h-4 w-4" />
                 {downloading ? "Exporting..." : "Export"}
               </Button>
             )}
-            {canEditMember && (
+            {canOpenOperationsMenu && (
               <div className="relative" ref={opsMenuRef}>
                 <Button
                   variant="outline"
@@ -385,64 +402,72 @@ export default function MembersPage() {
                     <div className="px-3 py-1.5 text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
                       Church Lifecycle
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpsMenuOpen(false);
-                        setTransferTarget(null);
-                        setTransferModalOpen(true);
-                      }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors text-left"
-                    >
-                      <div className="p-1.5 rounded-md bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400">
-                        <ArrowRightLeft className="h-4 w-4" />
-                      </div>
-                      <div>
-                        <div className="font-medium">Transfer Fellowship</div>
-                        <div className="text-xs text-zinc-400">Relocate to another fellowship</div>
-                      </div>
-                    </button>
+                    {canTransfer && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpsMenuOpen(false);
+                          setTransferTarget(null);
+                          setTransferModalOpen(true);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors text-left"
+                      >
+                        <div className="p-1.5 rounded-md bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400">
+                          <ArrowRightLeft className="h-4 w-4" />
+                        </div>
+                        <div>
+                          <div className="font-medium">Transfer Fellowship</div>
+                          <div className="text-xs text-zinc-400">Relocate to another fellowship</div>
+                        </div>
+                      </button>
+                    )}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpsMenuOpen(false);
-                        setMergeTarget(null);
-                        setMergeInitialChurches([]);
-                        setMergeModalOpen(true);
-                      }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors text-left"
-                    >
-                      <div className="p-1.5 rounded-md bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400">
-                        <GitMerge className="h-4 w-4" />
-                      </div>
-                      <div>
-                        <div className="font-medium">Merge Churches</div>
-                        <div className="text-xs text-zinc-400">Combine into one surviving church</div>
-                      </div>
-                    </button>
+                    {canMerge && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpsMenuOpen(false);
+                          setMergeTarget(null);
+                          setMergeInitialChurches([]);
+                          setMergeModalOpen(true);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors text-left"
+                      >
+                        <div className="p-1.5 rounded-md bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400">
+                          <GitMerge className="h-4 w-4" />
+                        </div>
+                        <div>
+                          <div className="font-medium">Merge Churches</div>
+                          <div className="text-xs text-zinc-400">Combine into one surviving church</div>
+                        </div>
+                      </button>
+                    )}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpsMenuOpen(false);
-                        setSplitTarget(null);
-                        setSplitModalOpen(true);
-                      }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors text-left"
-                    >
-                      <div className="p-1.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400">
-                        <GitFork className="h-4 w-4" />
-                      </div>
-                      <div>
-                        <div className="font-medium">Split Church</div>
-                        <div className="text-xs text-zinc-400">Branch daughter assemblies</div>
-                      </div>
-                    </button>
+                    {canSplit && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpsMenuOpen(false);
+                          setSplitTarget(null);
+                          setSplitModalOpen(true);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors text-left"
+                      >
+                        <div className="p-1.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400">
+                          <GitFork className="h-4 w-4" />
+                        </div>
+                        <div>
+                          <div className="font-medium">Split Church</div>
+                          <div className="text-xs text-zinc-400">Branch daughter assemblies</div>
+                        </div>
+                      </button>
+                    )}
 
                     {canDeactivate && (
                       <>
-                        <div className="h-px bg-zinc-100 dark:bg-zinc-800 my-1" />
+                        {(canTransfer || canMerge || canSplit) && (
+                          <div className="h-px bg-zinc-100 dark:bg-zinc-800 my-1" />
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -466,7 +491,7 @@ export default function MembersPage() {
                 )}
               </div>
             )}
-            {hasPermission("add_member") && (
+            {canCreateMember && (
               <Button onClick={() => setAddOpen(true)}>
                 <UserPlus className="mr-2 h-4 w-4" />
                 Add Member
@@ -483,7 +508,7 @@ export default function MembersPage() {
             <span>{selectedIds.length} selected</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {canEditMember && selectedIds.length >= 2 && (
+            {canMerge && selectedIds.length >= 2 && (
               <Button
                 variant="outline"
                 size="sm"
@@ -506,45 +531,51 @@ export default function MembersPage() {
               </Button>
             )}
 
-            {canEditMember && selectedIds.length === 1 && (() => {
+            {canOpenOperationsMenu && selectedIds.length === 1 && (() => {
               const singleSelected = members.find((m: any) => m.id === selectedIds[0]);
               if (!singleSelected) return null;
               return (
                 <>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setTransferTarget(singleSelected);
-                      setTransferModalOpen(true);
-                    }}
-                  >
-                    <ArrowRightLeft className="mr-1.5 h-4 w-4 text-blue-600 dark:text-blue-400" />
-                    Transfer
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setMergeTarget(singleSelected);
-                      setMergeInitialChurches([]);
-                      setMergeModalOpen(true);
-                    }}
-                  >
-                    <GitMerge className="mr-1.5 h-4 w-4 text-purple-600 dark:text-purple-400" />
-                    Merge
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setSplitTarget(singleSelected);
-                      setSplitModalOpen(true);
-                    }}
-                  >
-                    <GitFork className="mr-1.5 h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                    Split
-                  </Button>
+                  {canTransfer && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setTransferTarget(singleSelected);
+                        setTransferModalOpen(true);
+                      }}
+                    >
+                      <ArrowRightLeft className="mr-1.5 h-4 w-4 text-blue-600 dark:text-blue-400" />
+                      Transfer
+                    </Button>
+                  )}
+                  {canMerge && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setMergeTarget(singleSelected);
+                        setMergeInitialChurches([]);
+                        setMergeModalOpen(true);
+                      }}
+                    >
+                      <GitMerge className="mr-1.5 h-4 w-4 text-purple-600 dark:text-purple-400" />
+                      Merge
+                    </Button>
+                  )}
+                  {canSplit && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setSplitTarget(singleSelected);
+                        setSplitModalOpen(true);
+                      }}
+                    >
+                      <GitFork className="mr-1.5 h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                      Split
+                    </Button>
+                  )}
                   {canDeactivate && (
                     <Button
                       variant="outline"

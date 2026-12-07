@@ -6,6 +6,33 @@ import { sendPaginatedResponse, sendSuccessResponse } from "../../shared/helpers
 import { getValidStates, isValidState } from "./action-state.enum";
 import { logActivity, ActivityAction } from "../../shared/services/activity.service";
 import { sendReceiptEmail } from "../finance/controllers/finance.controller";
+import {
+  staffHasAnyPermission,
+  staffHasPermission,
+} from "../auth/middlewares/auth.middleware";
+import {
+  CouncilFellowship,
+  FinancePermission,
+  MemberPermission,
+} from "../permission/enums/permission.enum";
+
+const ACTION_STATE_VIEW_PERMS: Record<string, string[]> = {
+  MEMBER: [MemberPermission.MEMBER_VIEW, MemberPermission.MEMBER_ADVANCE_APPROVAL],
+  FELLOWSHIP: [
+    CouncilFellowship.COUNCIL_FELLOWSHIP_VIEW,
+    CouncilFellowship.COUNCIL_FELLOWSHIP_ADVANCE_APPROVAL,
+  ],
+  PAYMENT: [
+    FinancePermission.FINANCE_VIEW_FEES,
+    FinancePermission.FINANCE_RECONCILE_PAYMENT,
+  ],
+};
+
+const ACTION_STATE_ADVANCE_PERM: Record<string, string> = {
+  MEMBER: MemberPermission.MEMBER_ADVANCE_APPROVAL,
+  FELLOWSHIP: CouncilFellowship.COUNCIL_FELLOWSHIP_ADVANCE_APPROVAL,
+  PAYMENT: FinancePermission.FINANCE_RECONCILE_PAYMENT,
+};
 
 const ENTITY_TABLE_MAP: Record<string, { model: any; field: string }> = {
   MEMBER:     { model: "member",            field: "currentActionState" },
@@ -23,6 +50,16 @@ export const getActionStates = catchAsync(
 
     if (!entityType || !entityId) {
       return next(new AppError("entityType and entityId are required", 400));
+    }
+
+    const viewPerms = ACTION_STATE_VIEW_PERMS[String(entityType)];
+    if (viewPerms && !staffHasAnyPermission(req, viewPerms)) {
+      return next(
+        new AppError(
+          `You're not allowed to view ${String(entityType).toLowerCase()} approval history`,
+          403
+        )
+      );
     }
 
     const page = Number(_page);
@@ -66,6 +103,16 @@ export const createActionState = catchAsync(
     if (!isValidState(entityType as string, state as string)) {
       const valid = getValidStates(entityType as string);
       return next(new AppError(`Invalid state "${state}" for entity "${entityType}". Valid states: ${valid.join(", ")}`, 400));
+    }
+
+    const requiredPerm = ACTION_STATE_ADVANCE_PERM[String(entityType)];
+    if (requiredPerm && !staffHasPermission(req, requiredPerm)) {
+      return next(
+        new AppError(
+          `You're not allowed to advance ${String(entityType).toLowerCase()} approval state (missing: ${requiredPerm})`,
+          403
+        )
+      );
     }
 
     const actionState = await (prisma as any).actionState.create({

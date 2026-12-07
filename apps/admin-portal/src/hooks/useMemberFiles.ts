@@ -44,7 +44,7 @@ export function useMemberFiles({ memberId, isFromSelamMinster = false }: { membe
   });
 }
 
-export function useExpiringFiles(days: number = 30) {
+export function useExpiringFiles(days: number = 30, enabled: boolean = true) {
   return useQuery<MemberFile[]>({
     queryKey: ["expiring-files", days],
     queryFn: async () => {
@@ -53,6 +53,7 @@ export function useExpiringFiles(days: number = 30) {
       });
       return res.data?.data?.files || [];
     },
+    enabled,
   });
 }
 

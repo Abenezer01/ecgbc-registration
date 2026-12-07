@@ -16,6 +16,7 @@ import {
   type DataLookup,
 } from "@/hooks/useDataLookups";
 import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
 // Mapping category code to user-friendly names
@@ -72,9 +73,10 @@ export default function LookupPage() {
   const [editTarget, setEditTarget] = useState<DataLookup | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DataLookup | null>(null);
 
-  const canAdd = hasPermission("add_permission");
-  const canEdit = hasPermission("change_permission");
-  const canDelete = hasPermission("delete_permission");
+  const canAdd = hasPermission(PERMISSIONS.LOOKUP_CREATE);
+  const canEdit = hasPermission(PERMISSIONS.LOOKUP_UPDATE);
+  const canManageRequired = hasPermission(PERMISSIONS.LOOKUP_MANAGE_REQUIRED_DOCS);
+  const canDelete = hasPermission(PERMISSIONS.LOOKUP_DELETE);
 
   const { data: lookups = [], isLoading, refetch, isFetching } = useDataLookups();
   const { mutateAsync: createLookup, isPending: creating } = useCreateDataLookup();
@@ -136,7 +138,7 @@ export default function LookupPage() {
           <Checkbox
             id={`required-${row.id}`}
             checked={row.isRequired === true || String(row.isRequired) === "true" || row.documentRequirement?.isRequired === true}
-            disabled={!canEdit || updating}
+            disabled={!canManageRequired || updating}
             onClick={(event) => event.stopPropagation()}
             onChange={(e) => {
               updateLookup({

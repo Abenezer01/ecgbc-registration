@@ -1,23 +1,32 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { FeeRulesManager } from "../../../../components/finance/FeeRulesManager";
 import { PaymentMethodsSettings } from "../../../../components/finance/PaymentMethodsSettings";
 import { Percent, CreditCard, ShieldAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
-
-const tabs = [
-  { key: "fee-rules", label: "Fee Rules", icon: Percent },
-  { key: "payment-methods", label: "Payment Methods", icon: CreditCard },
-];
+import { PERMISSIONS } from "@/lib/permissions";
 
 export default function FinanceSettingsPage() {
-  const [activeTab, setActiveTab] = useState("fee-rules");
   const { hasPermission } = useAuth();
+  const canManageFeeRules = hasPermission(PERMISSIONS.FINANCE_MANAGE_FEE_RULES);
+  const canManagePaymentMethods = hasPermission(PERMISSIONS.FINANCE_MANAGE_PAYMENT_METHODS);
 
-  // Require manage_finance for settings
-  if (!hasPermission("manage_finance")) {
+  const tabs = [
+    { key: "fee-rules", label: "Fee Rules", icon: Percent, visible: canManageFeeRules },
+    { key: "payment-methods", label: "Payment Methods", icon: CreditCard, visible: canManagePaymentMethods },
+  ].filter((t) => t.visible);
+
+  const [activeTab, setActiveTab] = useState(tabs[0]?.key || "fee-rules");
+
+  useEffect(() => {
+    if (tabs.length > 0 && !tabs.some((t) => t.key === activeTab)) {
+      setActiveTab(tabs[0].key);
+    }
+  }, [canManageFeeRules, canManagePaymentMethods, activeTab, tabs]);
+
+  if (!canManageFeeRules && !canManagePaymentMethods) {
     return (
       <div className="flex items-center justify-center h-96">
         <div className="text-center">
@@ -26,7 +35,7 @@ export default function FinanceSettingsPage() {
             Access Denied
           </h3>
           <p className="text-sm text-zinc-500 dark:text-zinc-400">
-            You don't have permission to manage finance settings.
+            You don&apos;t have permission to manage finance settings.
           </p>
         </div>
       </div>
@@ -55,8 +64,8 @@ export default function FinanceSettingsPage() {
         ))}
       </div>
 
-      {activeTab === "fee-rules" && <FeeRulesManager />}
-      {activeTab === "payment-methods" && <PaymentMethodsSettings />}
+      {activeTab === "fee-rules" && canManageFeeRules && <FeeRulesManager />}
+      {activeTab === "payment-methods" && canManagePaymentMethods && <PaymentMethodsSettings />}
     </div>
   );
 }

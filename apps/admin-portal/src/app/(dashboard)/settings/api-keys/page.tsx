@@ -17,6 +17,8 @@ import {
 } from "lucide-react";
 import { PageHeader, Button, Badge, Modal, Input, Label, Textarea, Spinner } from "@/components/ui";
 import { useApiKeys, ApiKeyItem } from "@/hooks/useApiKeys";
+import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
 
 const AVAILABLE_SCOPES = [
   { id: "members:read", label: "Read Members Directory", description: "Search, filter, and view base member profiles and location." },
@@ -29,6 +31,13 @@ const AVAILABLE_SCOPES = [
 ];
 
 export default function ApiKeysPage() {
+  const { hasPermission } = useAuth();
+  const canView = hasPermission(PERMISSIONS.API_KEY_VIEW);
+  const canCreate = hasPermission(PERMISSIONS.API_KEY_CREATE);
+  const canUpdate = hasPermission(PERMISSIONS.API_KEY_UPDATE);
+  const canRegenerate = hasPermission(PERMISSIONS.API_KEY_REGENERATE);
+  const canDelete = hasPermission(PERMISSIONS.API_KEY_DELETE);
+
   const {
     keys,
     loading,
@@ -149,13 +158,22 @@ export default function ApiKeysPage() {
           >
             <BookOpen className="h-4 w-4" /> API Docs
           </a>
-          <Button onClick={() => setIsCreateOpen(true)} className="flex items-center gap-2">
-            <Plus className="h-4 w-4" /> Generate API Key
-          </Button>
+          {canCreate && (
+            <Button onClick={() => setIsCreateOpen(true)} className="flex items-center gap-2">
+              <Plus className="h-4 w-4" /> Generate API Key
+            </Button>
+          )}
         </div>
       </div>
 
-      {/* Main Table / Content */}
+      {!canView ? (
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-12 text-center">
+          <ShieldAlert className="h-10 w-10 text-zinc-400 mx-auto mb-3" />
+          <p className="text-base font-semibold text-zinc-900 dark:text-white">Access Denied</p>
+          <p className="text-sm text-zinc-500 mt-1">You do not have permission to view external API keys.</p>
+        </div>
+      ) : (
+      /* Main Table / Content */
       <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden shadow-sm">
         {loading ? (
           <div className="p-12 text-center">
@@ -232,36 +250,43 @@ export default function ApiKeysPage() {
                     </td>
                     <td className="px-5 py-4">
                       <button
-                        onClick={() => toggleKeyStatus(k.id, k.isActive)}
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium cursor-pointer transition-colors ${
+                        disabled={!canUpdate}
+                        onClick={() => canUpdate && toggleKeyStatus(k.id, k.isActive)}
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium transition-colors ${
+                          canUpdate ? "cursor-pointer" : "cursor-default opacity-80"
+                        } ${
                           k.isActive
                             ? "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 hover:bg-green-200"
                             : "bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 hover:bg-red-200"
                         }`}
-                        title="Click to toggle status"
+                        title={canUpdate ? "Click to toggle status" : undefined}
                       >
                         {k.isActive ? "Active" : "Revoked"}
                       </button>
                     </td>
                     <td className="px-5 py-4 text-right space-x-2">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleRegenerate(k)}
-                        title="Rotate / Regenerate secret key"
-                        className="text-zinc-500 hover:text-blue-600"
-                      >
-                        <RefreshCw className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setKeyToDelete(k)}
-                        title="Delete key"
-                        className="text-zinc-500 hover:text-red-600"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                      {canRegenerate && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleRegenerate(k)}
+                          title="Rotate / Regenerate secret key"
+                          className="text-zinc-500 hover:text-blue-600"
+                        >
+                          <RefreshCw className="h-4 w-4" />
+                        </Button>
+                      )}
+                      {canDelete && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setKeyToDelete(k)}
+                          title="Delete key"
+                          className="text-zinc-500 hover:text-red-600"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -270,6 +295,7 @@ export default function ApiKeysPage() {
           </div>
         )}
       </div>
+      )}
 
       {/* Create Key Modal */}
       <Modal

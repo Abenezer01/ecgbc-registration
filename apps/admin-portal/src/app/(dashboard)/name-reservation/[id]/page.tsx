@@ -7,11 +7,15 @@ import { useNameReservation } from "@/hooks/useNameReservation";
 import { Button, Textarea } from "@/components/ui";
 import { toast } from "react-hot-toast";
 import api from "@/lib/api";
+import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
 
 export default function NameReservationReviewPage() {
   const params = useParams();
   const router = useRouter();
   const id = params.id as string;
+  const { hasPermission } = useAuth();
+  const canReview = hasPermission(PERMISSIONS.NAME_RESERVATION_REVIEW);
 
   const { useReservation, updateStatus, isUpdatingStatus } = useNameReservation();
   const { data: reservation, isLoading, isError } = useReservation(id);
@@ -217,7 +221,7 @@ export default function NameReservationReviewPage() {
             </div>
           </div>
 
-          {reservation.status === "PENDING" && (
+          {reservation.status === "PENDING" && canReview && (
             <div className="bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 p-5 shadow-sm space-y-4">
               <h3 className="font-semibold text-zinc-900 dark:text-white border-b border-zinc-100 dark:border-zinc-800 pb-2">Admin Review Action</h3>
               

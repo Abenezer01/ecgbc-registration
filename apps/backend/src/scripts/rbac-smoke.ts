@@ -58,13 +58,10 @@ async function runFor(email: string) {
   const allowedFellowshipIds = isOwner ? [] : await getAllowedFellowshipIds(staff.id);
   const emailLc = (staff.email || '').toLowerCase();
 
-  // Mirror middleware: Ephrem's MEMBER_DEACTIVATE is stripped at request-time
+  // Check effective permissions including overrides
   let permCodes = (staff.role?.permissions || []).map((p) => p.codeName);
-  if (emailLc === 'ephibillioner@gmail.com') {
-    permCodes = permCodes.filter((c) => c !== 'MEMBER_DEACTIVATE');
-  }
-  const canDeactivate = permCodes.includes('deactivate_member');
-  const activeOnly = !canDeactivate; // matches middleware behavior
+  const canDeactivate = permCodes.includes('member.deactivate');
+  const activeOnly = !permCodes.includes('member.view_inactive'); // matches middleware behavior
 
   console.log(`DEBUG ${email}: permCodes =`, permCodes);
   console.log(`DEBUG ${email}: canDeactivate =`, canDeactivate);

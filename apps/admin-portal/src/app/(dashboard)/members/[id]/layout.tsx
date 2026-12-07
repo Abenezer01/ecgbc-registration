@@ -6,6 +6,7 @@ import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui";
 import { useMember } from "@/hooks/useMembers";
 import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
 import { useDocumentCompleteness } from "@/hooks/useDocumentCompleteness";
 import { HeroSection } from "../components/HeroSection";
 import { StatsGrid } from "../components/StatsGrid";
@@ -21,11 +22,15 @@ export default function MemberDetailLayout({ children }: MemberDetailLayoutProps
   const router = useRouter();
   const { data: member, isLoading } = useMember(id);
   const { data: documentCompleteness } = useDocumentCompleteness(id);
-  const { hasPermission } = useAuth();
+  const { hasPermission, hasAnyPermission } = useAuth();
   const [editOpen, setEditOpen] = useState(false);
 
-  const canEdit = hasPermission("change_member");
-  const canDeactivate = hasPermission("deactivate_member") || hasPermission("delete_member");
+  const canEdit = hasPermission(PERMISSIONS.MEMBER_UPDATE_PROFILE);
+  const canDeactivate = hasAnyPermission([
+    PERMISSIONS.MEMBER_DEACTIVATE,
+    PERMISSIONS.MEMBER_SOFT_DELETE,
+    PERMISSIONS.MEMBER_HARD_DELETE,
+  ]);
 
   if (isLoading) {
     return <div className="p-10 text-center animate-pulse">Loading...</div>;

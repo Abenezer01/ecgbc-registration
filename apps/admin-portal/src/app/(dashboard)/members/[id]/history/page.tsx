@@ -7,10 +7,10 @@ import { Eye, History, RefreshCw, AlertTriangle, User, FileText, FolderOpen, Use
 import { Button, DataTable, Badge, Modal, ModalFooter, FormField, Pagination } from "@/components/ui";
 import type { Column } from "@/components/ui";
 import { useMember } from "@/hooks/useMembers";
-import { useAuth } from "@/hooks/useAuth";
 import { useActivityLogs, type ActivityLog } from "@/hooks/useActivityLogs";
 import { useDocumentCompleteness } from "@/hooks/useDocumentCompleteness";
 import ActionStateDrawer from "@/components/action-state/ActionStateDrawer";
+import { useMemberProfileTabs } from "../../components/useMemberProfileTabs";
 
 const PAGE_SIZE = 20;
 
@@ -20,27 +20,11 @@ export default function MemberHistoryPage() {
   
   const { data: member, isLoading: memberLoading } = useMember(id);
   const { data: documentCompleteness } = useDocumentCompleteness(id);
-  const { hasPermission } = useAuth();
   
   const [page, setPage] = useState(1);
   const [activeDetailLog, setActiveDetailLog] = useState<ActivityLog | null>(null);
 
-  const canViewFiles = hasPermission("view_file") || hasPermission("view_member");
-  const canViewReports = hasPermission("view_report") || hasPermission("view_member");
-  const canManageUsers = hasPermission("view_church_user") || hasPermission("view_member");
-  const canDeactivate = hasPermission("deactivate_member") || hasPermission("delete_member");
-
-  const tabs = [
-    { id: "overview", label: "Overview", icon: <User />, path: `/members/${id}/overview` },
-    { id: "reports", label: "Reports", icon: <FileText />, path: `/members/${id}/reports`, visible: canViewReports },
-    { id: "documents", label: "Documents", icon: <FolderOpen />, path: `/members/${id}/documents`, visible: canViewFiles },
-    { id: "church-users", label: "Church Users", icon: <UsersIcon />, path: `/members/${id}/church-users`, visible: canManageUsers },
-    { id: "history", label: "History", icon: <History />, path: `/members/${id}/history` },
-    { id: "lineage", label: "Lineage", icon: <GitFork />, path: `/members/${id}/lineage` },
-    { id: "settings", label: "Settings", icon: <ShieldAlert />, path: `/members/${id}/settings`, visible: canDeactivate },
-  ];
-
-  const visibleTabs = tabs.filter(tab => tab.visible !== false);
+  const { visibleTabs } = useMemberProfileTabs(id);
   const currentPath = `/members/${id}/history`;
 
   const { data, isLoading, isFetching, refetch } = useActivityLogs({

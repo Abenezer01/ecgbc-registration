@@ -42,13 +42,31 @@ model DataLookup {
   transfersToRegion          MemberTransfer[]      @relation("TransfersToRegion")
 }
 
+enum PermissionRiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
 model Permission {
-  id          String   @id @default(uuid())
-  codeName    String   @unique
-  description String   @db.Text
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
-  roles       Role[]   @relation("PermissionToRole")
+  id             String                    @id @default(uuid())
+  codeName       String                    @unique
+  module         String                    @default("general")
+  moduleLabel    String                    @default("General")
+  label          String                    @default("")
+  description    String                    @db.Text
+  actionType     String                    @default("read")
+  riskLevel      PermissionRiskLevel       @default(LOW)
+  dependsOn      Json?
+  endpoints      Json?
+  sortOrder      Int                       @default(0)
+  createdAt      DateTime                  @default(now()) @map("created_at")
+  updatedAt      DateTime                  @updatedAt @map("updated_at")
+  roles          Role[]                    @relation("PermissionToRole")
+  staffOverrides StaffPermissionOverride[]
+
+  @@index([module])
 }
 
 model Role {
@@ -204,11 +222,13 @@ model Staff {
   passwordResetExpiresIn       DateTime?
   roleId                       String
   stateId                      String
+  allowedMemberTypes           Json?
   createdAt                    DateTime              @default(now()) @map("created_at")
   updatedAt                    DateTime              @updatedAt @map("updated_at")
   role                         Role                  @relation(fields: [roleId], references: [id])
   state                        DataLookup            @relation("StateLookup", fields: [stateId], references: [id])
   fellowships                  StaffFellowship[]
+  permissionOverrides          StaffPermissionOverride[]
   actionStates                 ActionState[]         @relation("ActionStateStaff")
   requestedNameReservations    NameReservation[]     @relation("NameReservationRequester")
   reviewedNameReservations     NameReservation[]     @relation("NameReservationReviewer")
@@ -266,6 +286,22 @@ model StaffFellowship {
   fellowship   CouncilFellowship @relation(fields: [fellowshipId], references: [id])
 
   @@unique([staffId, fellowshipId])
+}
+
+model StaffPermissionOverride {
+  id           String     @id @default(uuid())
+  staffId      String
+  permissionId String
+  effect       String     @default("GRANT") // "GRANT" | "DENY"
+  reason       String?    @db.Text
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+  staff        Staff      @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([staffId, permissionId])
+  @@index([staffId])
+  @@index([permissionId])
 }
 
 model ChurchUser {

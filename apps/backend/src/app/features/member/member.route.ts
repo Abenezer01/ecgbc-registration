@@ -1,6 +1,6 @@
 import express from "express";
 
-import * as MemberController from "./controllers/member.controller"; // Keep this one
+import * as MemberController from "./controllers/member.controller";
 import * as FileController from "../file/controllers/file.controller";
 import * as MembersFilter from "./filters/member.filter";
 import * as StaffAuthMiddleware from "../auth/middlewares/auth.middleware";
@@ -10,17 +10,15 @@ import { editMemberValidator } from "./validators/edit-member.validator";
 import { inactiveMemberValidator } from "./validators/inactive-member.validator";
 import { seedMembers } from "../../../seeders/members/selam/create.seeder";
 
-
 const router = express.Router();
 
-router.get('/public/verify/:certificateNo', MemberController.verifyCertificatePublic);
+router.get("/public/verify/:certificateNo", MemberController.verifyCertificatePublic);
 
-
-// Add the new routes for soft delete functionality
-// Route to mark a member as inactive (soft delete)
-router.patch('/:id/inactive', 
-  // StaffAuthMiddleware.verifyStaff,
-  // StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_DEACTIVATE),
+// Soft delete / deactivate (mark as inactive)
+router.patch(
+  "/:id/inactive",
+  StaffAuthMiddleware.verifyStaff,
+  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_DEACTIVATE),
   inactiveMemberValidator,
   MemberController.softDeleteMember
 );
@@ -28,80 +26,88 @@ router.patch('/:id/inactive',
 router.get(
   "/inactive/all",
   StaffAuthMiddleware.verifyStaff,
-  // StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_DEACTIVATE),
+  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_VIEW_INACTIVE),
   MemberController.getAllInactiveMembers
 );
 
-// Route to restore a member to active
-router.patch('/:id/restore', 
+// Restore an inactive member to active
+router.patch(
+  "/:id/restore",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_DEACTIVATE),
+  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_RESTORE),
   MemberController.restoreMember
 );
 
-// Route to restore deleted member to inactive
+// Restore deleted member from Trash back to inactive
 router.patch(
   "/:id/restore-inactive",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_DEACTIVATE),
+  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_SOFT_DELETE),
   MemberController.restoreDeletedToInactive
 );
 
-// Route to get inactive count (RBAC-aware)
+// Inactive count & list
 router.get(
   "/inactive/count",
   StaffAuthMiddleware.verifyStaff,
-  // Require deactivate permission for count as well
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_DEACTIVATE),
+  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_VIEW_INACTIVE),
   MemberController.getInactiveCount
 );
 
-router.get('/inactive/list', 
+router.get(
+  "/inactive/list",
   StaffAuthMiddleware.verifyStaff,
-  // Require deactivate permission for list
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_DEACTIVATE),
-  MemberController.getInactiveMembers // Use MemberController here
+  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_VIEW_INACTIVE),
+  MemberController.getInactiveMembers
 );
 
-// Route to get deleted members count (admin only essentially, but controller handles it) 
+// Deleted / Trash counts & lists
 router.get(
   "/deleted/count",
   StaffAuthMiddleware.verifyStaff,
-  // StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_DEACTIVATE), // Optional restrict
+  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_VIEW_DELETED),
   MemberController.getDeletedCount
 );
 
-// Route to get deleted members list
 router.get(
   "/deleted/list",
   StaffAuthMiddleware.verifyStaff,
+  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_VIEW_DELETED),
   MemberController.getDeletedMembers
 );
 
-// Route to permanently delete (move to trash)
+// Move to trash (soft delete)
 router.patch(
   "/:id/delete",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_DEACTIVATE), // Using deactivate perm for now
+  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_SOFT_DELETE),
   MemberController.permanentlyDeleteMember
 );
 
-// Route to HARD DELETE (remove from db)
+// Hard delete (remove permanently from DB)
 router.delete(
   "/:id/hard",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_DEACTIVATE), // Using deactivate perm
+  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_HARD_DELETE),
   MemberController.hardDeleteMember
 );
 
-router.post('/check-duplicates',
+// Duplicate check & audit
+router.post(
+  "/check-duplicates",
   StaffAuthMiddleware.verifyStaff,
-  require('./controllers/duplicate-check.controller').checkMemberDuplicates
+  StaffAuthMiddleware.restrictAnyStaff([
+    Permissions.MemberPermission.MEMBER_CHECK_DUPLICATES,
+    Permissions.MemberPermission.MEMBER_CREATE,
+  ]),
+  require("./controllers/duplicate-check.controller").checkMemberDuplicates
 );
 
-router.get('/duplicates/audit',
+router.get(
+  "/duplicates/audit",
   StaffAuthMiddleware.verifyStaff,
-  require('./controllers/duplicate-check.controller').auditMemberDuplicates
+  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_CHECK_DUPLICATES),
+  require("./controllers/duplicate-check.controller").auditMemberDuplicates
 );
 
 router
@@ -112,18 +118,22 @@ router
     MembersFilter.getMembers,
     MemberController.getMembers
   )
-  .put(async (req, res, next) => {
-    const members = await seedMembers();
-    res.json({
-      status: "success",
-      data: members,
-    });
-  })
+  .put(
+    StaffAuthMiddleware.verifyStaff,
+    StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_CREATE),
+    async (req, res, next) => {
+      const members = await seedMembers();
+      res.json({
+        status: "success",
+        data: members,
+      });
+    }
+  )
   .post(
     StaffAuthMiddleware.verifyStaff,
-    StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_ADD),
+    StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_CREATE),
     FileController.uploadMemberFiles.pre,
-       FileController.uploadMemberFiles.post,
+    FileController.uploadMemberFiles.post,
     createMemberValidator,
     MemberController.createMember
   );
@@ -137,15 +147,16 @@ router
   )
   .patch(
     StaffAuthMiddleware.verifyStaff,
-    StaffAuthMiddleware.restrictStaff(
-      Permissions.MemberPermission.MEMBER_CHANGE
-    ),
+    StaffAuthMiddleware.restrictAnyStaff([
+      Permissions.MemberPermission.MEMBER_UPDATE_PROFILE,
+      Permissions.MemberPermission.MEMBER_MANAGE_BOARD,
+    ]),
     editMemberValidator,
     MemberController.updateMember
   )
   .delete(
     StaffAuthMiddleware.verifyStaff,
-    StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_DEACTIVATE),
+    StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_HARD_DELETE),
     MemberController.hardDeleteMember
   );
 
@@ -153,129 +164,139 @@ router
   .route("/:id/active")
   .patch(
     StaffAuthMiddleware.verifyStaff,
-    StaffAuthMiddleware.restrictStaff(
-      Permissions.MemberPermission.MEMBER_DEACTIVATE
-    ),
+    StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_RESTORE),
     MemberController.activeMember
   );
 
 // Lineage (Merger & Split)
-router.get('/:id/lineage',
+router.get(
+  "/:id/lineage",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_VIEW),
-  require('./controllers/member-lineage.controller').getMemberLineage
+  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_VIEW_LINEAGE),
+  require("./controllers/member-lineage.controller").getMemberLineage
 );
 
-router.post('/:id/merge',
+router.post(
+  "/:id/merge",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_CHANGE),
-  require('./controllers/member-lineage.controller').mergeIntoMember
+  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_MERGE),
+  require("./controllers/member-lineage.controller").mergeIntoMember
 );
 
-router.post('/:id/split',
+router.post(
+  "/:id/split",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_CHANGE),
-  require('./controllers/member-lineage.controller').splitMember
+  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_SPLIT),
+  require("./controllers/member-lineage.controller").splitMember
 );
 
 // Fellowship & Regional Transfers
-router.get('/:id/transfers',
+router.get(
+  "/:id/transfers",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_VIEW),
-  require('./controllers/member-transfer.controller').getMemberTransfers
+  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_VIEW_TRANSFERS),
+  require("./controllers/member-transfer.controller").getMemberTransfers
 );
 
-router.post('/:id/transfer',
+router.post(
+  "/:id/transfer",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_CHANGE),
-  require('./controllers/member-transfer.controller').transferMember
+  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_TRANSFER),
+  require("./controllers/member-transfer.controller").transferMember
 );
 
 // Voluntary Closure Requests
-router.post('/:id/closure-request',
+router.post(
+  "/:id/closure-request",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_CHANGE),
-  require('./controllers/member-closure.controller').submitMemberClosure
+  StaffAuthMiddleware.restrictStaff(Permissions.ClosureRequestPermission.CLOSURE_REQUEST_SUBMIT),
+  require("./controllers/member-closure.controller").submitMemberClosure
 );
 
-router.get('/:id/closure-requests',
+router.get(
+  "/:id/closure-requests",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_VIEW),
-  require('./controllers/member-closure.controller').getMemberClosures
+  StaffAuthMiddleware.restrictStaff(Permissions.ClosureRequestPermission.CLOSURE_REQUEST_VIEW),
+  require("./controllers/member-closure.controller").getMemberClosures
 );
 
-router.get('/closure-requests/all',
+router.get(
+  "/closure-requests/all",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_VIEW),
-  require('./controllers/member-closure.controller').getAllClosureRequests
+  StaffAuthMiddleware.restrictStaff(Permissions.ClosureRequestPermission.CLOSURE_REQUEST_VIEW),
+  require("./controllers/member-closure.controller").getAllClosureRequests
 );
 
-router.get('/closure-requests/:id',
+router.get(
+  "/closure-requests/:id",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_VIEW),
-  require('./controllers/member-closure.controller').getClosureRequestById
+  StaffAuthMiddleware.restrictStaff(Permissions.ClosureRequestPermission.CLOSURE_REQUEST_VIEW),
+  require("./controllers/member-closure.controller").getClosureRequestById
 );
 
-router.post('/closure-requests/:id/approve',
+router.post(
+  "/closure-requests/:id/approve",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_DEACTIVATE),
-  require('./controllers/member-closure.controller').approveClosureRequest
+  StaffAuthMiddleware.restrictStaff(Permissions.ClosureRequestPermission.CLOSURE_REQUEST_REVIEW),
+  require("./controllers/member-closure.controller").approveClosureRequest
 );
 
-router.post('/closure-requests/:id/reject',
+router.post(
+  "/closure-requests/:id/reject",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_DEACTIVATE),
-  require('./controllers/member-closure.controller').rejectClosureRequest
+  StaffAuthMiddleware.restrictStaff(Permissions.ClosureRequestPermission.CLOSURE_REQUEST_REVIEW),
+  require("./controllers/member-closure.controller").rejectClosureRequest
 );
 
-router.post('/closure-requests/:id/cancel',
+router.post(
+  "/closure-requests/:id/cancel",
   StaffAuthMiddleware.verifyStaff,
-  require('./controllers/member-closure.controller').cancelClosureRequest
+  StaffAuthMiddleware.restrictStaff(Permissions.ClosureRequestPermission.CLOSURE_REQUEST_SUBMIT),
+  require("./controllers/member-closure.controller").cancelClosureRequest
 );
 
-router.get('/check-certificate/:certificateNo', 
+router.get(
+  "/check-certificate/:certificateNo",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_ADD),
+  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_CREATE),
   MemberController.checkCertificateNumber
 );
 
 // Toggle board member active/inactive status
 router.patch(
-  '/:memberId/board-members/:boardMemberId/toggle-status',
+  "/:memberId/board-members/:boardMemberId/toggle-status",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_CHANGE),
+  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_MANAGE_BOARD),
   MemberController.toggleBoardMemberStatus
 );
 
-// Preview certificate PDF
+// Preview & Regenerate certificate PDF
 router.get(
-  '/:id/preview-certificate',
+  "/:id/preview-certificate",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_VIEW), // Requires view permission
+  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_PREVIEW_CERTIFICATE),
   MemberController.previewCertificate
 );
 
-// Regenerate certificate PDF
 router.post(
-  '/:id/regenerate-certificate',
+  "/:id/regenerate-certificate",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_CHANGE), // Requires edit permission
+  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_REGENERATE_CERTIFICATE),
   MemberController.regenerateCertificate
 );
 
-// Preview Letter of Certification PDF
+// Preview & Generate Letter of Certification PDF
 router.get(
-  '/:id/preview-letter',
+  "/:id/preview-letter",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_VIEW), // Requires view permission
+  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_PREVIEW_LETTER),
   MemberController.previewCertificateLetter
 );
 
-// Generate Letter of Certification PDF
 router.post(
-  '/:id/generate-letter',
+  "/:id/generate-letter",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_CHANGE), // Requires edit permission
+  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_GENERATE_LETTER),
   MemberController.generateCertificateLetter
 );
 

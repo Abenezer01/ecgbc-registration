@@ -14,6 +14,7 @@ import { FeeTable } from "../../../components/finance/FeeTable";
 import { useFeeDialogs } from "../../../components/finance/useFeeDialogs";
 import { Button, Select } from "@/components/ui";
 import { useAuth } from "@/hooks/useAuth";
+import { PERMISSIONS } from "@/lib/permissions";
 import { resolveReportCrv } from "@/components/finance/CrvDocumentCell";
 
 export default function FinanceDashboardPage() {
@@ -28,7 +29,10 @@ export default function FinanceDashboardPage() {
   });
   const router = useRouter();
   const { hasPermission } = useAuth();
-  const canManage = hasPermission("manage_finance");
+  const canExport = hasPermission(PERMISSIONS.FINANCE_EXPORT);
+  const canSendInvoice = hasPermission(PERMISSIONS.FINANCE_SEND_INVOICE);
+  const canRecordPayment = hasPermission(PERMISSIONS.FINANCE_RECORD_PAYMENT);
+  const canVerifyReceipt = hasPermission(PERMISSIONS.FINANCE_VERIFY_RECEIPT);
   const { openSend, openPay, openVerify, dialogs } = useFeeDialogs();
 
   const summaries = data?.summaries || [];
@@ -235,17 +239,19 @@ export default function FinanceDashboardPage() {
             Refresh
           </Button>
 
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleExportWorkbook}
-            disabled={isLoading || !data}
-            className="gap-1.5"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Export Excel
-          </Button>
+          {canExport && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleExportWorkbook}
+              disabled={isLoading || !data}
+              className="gap-1.5"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export Excel
+            </Button>
+          )}
 
           <Button
             type="button"
@@ -338,7 +344,9 @@ export default function FinanceDashboardPage() {
             onSendClick={openSend}
             onPayClick={openPay}
             onVerifyClick={openVerify}
-            canManage={canManage}
+            canSend={canSendInvoice}
+            canPay={canRecordPayment}
+            canVerify={canVerifyReceipt || canRecordPayment}
           />
         </div>
       </section>
