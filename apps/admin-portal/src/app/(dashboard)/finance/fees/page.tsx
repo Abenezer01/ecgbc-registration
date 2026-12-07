@@ -6,16 +6,24 @@ import { FeeTable } from "../../../../components/finance/FeeTable";
 import { SendFeeDialog } from "../../../../components/finance/SendFeeDialog";
 import { MarkPaidDialog } from "../../../../components/finance/MarkPaidDialog";
 import { VerifyPaymentDialog } from "../../../../components/finance/VerifyPaymentDialog";
-import { Pagination } from "@/components/ui";
+import { Pagination, Input, Select } from "@/components/ui";
 import { useAuth } from "@/hooks/useAuth";
+import { Search } from "lucide-react";
 
 export default function FinanceFeesPage() {
   const [page, setPage] = useState(1);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
   const limit = 20;
   const { hasPermission } = useAuth();
   const canManage = hasPermission("manage_finance");
 
-  const { data, isLoading } = useReportingFees({ page, limit });
+  const { data, isLoading } = useReportingFees({
+    page,
+    limit,
+    status: statusFilter || undefined,
+    search: searchQuery.trim() || undefined,
+  });
   const { mutateAsync: sendFee, isPending: sending } = useSendFee();
   const { mutateAsync: markPaid, isPending: paying } = useMarkFeePaid();
   const { mutateAsync: verifyPayment, isPending: verifying } = useVerifyPayment();
@@ -77,6 +85,37 @@ export default function FinanceFeesPage() {
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+        <div className="relative flex-1 max-w-md">
+          <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
+          <Input
+            placeholder="Search by member name, certificate, bank ref, or CRV..."
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setPage(1);
+            }}
+            className="pl-9"
+          />
+        </div>
+        <div className="w-full sm:w-48">
+          <Select
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">All Statuses</option>
+            <option value="PAID">Paid</option>
+            <option value="RECONCILED">Reconciled</option>
+            <option value="PROCESSING">Processing</option>
+            <option value="ISSUED">Issued / Invoiced</option>
+            <option value="DRAFT">Draft</option>
+          </Select>
+        </div>
+      </div>
+
       <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-zinc-200 dark:border-zinc-800 overflow-hidden">
         <FeeTable
           fees={data?.fees || []}

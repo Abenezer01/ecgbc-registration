@@ -44,9 +44,9 @@ export function FeeTable({ fees, isLoading, onSendClick, onPayClick, onVerifyCli
               Bank Ref: {row.report.bankReference}
             </p>
           )}
-          {row.report?.crv && (
+          {(row.crv || row.report?.crv) && (
             <p className="text-[10px] font-mono font-semibold text-emerald-600 bg-emerald-50 border border-emerald-100 rounded px-1.5 py-0.5 inline-block mt-1">
-              CRV: {row.report.crv}
+              CRV: {row.crv || row.report?.crv}
             </p>
           )}
         </div>

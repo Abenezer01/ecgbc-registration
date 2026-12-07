@@ -206,8 +206,8 @@ export const getFinanceSummary = catchAsync(
         take: 5,
         orderBy: { createdAt: "desc" },
         include: {
-          member: { select: { name: true, email: true } },
-          report: { select: { year: true } },
+          member: { select: { id: true, name: true, email: true, memberCategory: true, type: true } },
+          report: { select: { id: true, year: true, bankReference: true, crv: true, status: true } },
         },
       }),
     ]);
@@ -255,6 +255,16 @@ export const getReportingFees = catchAsync(
     const where: any = {};
     if (req.query.status) where.currentActionState = req.query.status;
     if (req.query.memberId) where.memberId = req.query.memberId;
+    if (req.query.search && typeof req.query.search === "string" && req.query.search.trim()) {
+      const q = req.query.search.trim();
+      where.OR = [
+        { crv: { contains: q } },
+        { member: { name: { contains: q } } },
+        { member: { certificateNo: { contains: q } } },
+        { report: { bankReference: { contains: q } } },
+        { report: { crv: { contains: q } } },
+      ];
+    }
 
     const [fees, total] = await Promise.all([
       (prisma as any).reportingFee.findMany({

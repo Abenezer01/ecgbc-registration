@@ -90,6 +90,14 @@ SELECT t.tbl, t.live, t.old_system, IF(t.live = t.old_system, 'OK', 'CHECK') res
        OR NULLIF(TRIM(COALESCE(r.remark, '')), '') IS NOT NULL
   )
   UNION ALL SELECT 'reportrequest', (SELECT COUNT(*) FROM reportrequest), (SELECT COUNT(DISTINCT year) FROM ecgbc_staging.report)
+  UNION ALL SELECT 'reportingfee (paid)', (SELECT COUNT(*) FROM reportingfee), (
+    SELECT COUNT(*)
+    FROM ecgbc_staging.report r
+    JOIN ecgbc_staging.datalookup d ON d.id = r.statusId
+    WHERE r.memberId IS NOT NULL
+      AND LOWER(d.value) NOT IN ('not_reported', 'pending')
+      AND NULLIF(TRIM(COALESCE(r.crv, '')), '') IS NOT NULL
+  )
   UNION ALL SELECT 'staff', (SELECT COUNT(*) FROM staff), (SELECT COUNT(*) FROM ecgbc_staging.staff)
   UNION ALL SELECT 'stafffellowship', (SELECT COUNT(*) FROM stafffellowship), (SELECT COUNT(*) FROM ecgbc_staging.stafffellowship)
 ) t;
@@ -102,6 +110,7 @@ UNION ALL SELECT 'file -> member', COUNT(*) FROM file f LEFT JOIN member m ON m.
 UNION ALL SELECT 'report -> member', COUNT(*) FROM report r LEFT JOIN member m ON m.id = r.memberId WHERE r.memberId IS NOT NULL AND m.id IS NULL
 UNION ALL SELECT 'report -> status lookup', COUNT(*) FROM report r LEFT JOIN datalookup d ON d.id = r.statusId WHERE r.statusId IS NOT NULL AND d.id IS NULL
 UNION ALL SELECT 'report -> reportrequest', COUNT(*) FROM report r LEFT JOIN reportrequest rr ON rr.id = r.reportRequestId WHERE r.reportRequestId IS NULL OR rr.id IS NULL
+UNION ALL SELECT 'reportingfee -> report', COUNT(*) FROM reportingfee rf LEFT JOIN report r ON r.id = rf.reportId WHERE r.id IS NULL
 UNION ALL SELECT 'staff -> role', COUNT(*) FROM staff s LEFT JOIN role r ON r.id = s.roleId WHERE s.roleId IS NOT NULL AND r.id IS NULL
 UNION ALL SELECT 'stafffellowship -> staff', COUNT(*) FROM stafffellowship sf LEFT JOIN staff s ON s.id = sf.staffId WHERE s.id IS NULL
 UNION ALL SELECT 'fee rule fellowship links', COUNT(*) FROM _councilfellowshiptofeerule x LEFT JOIN councilfellowship c ON c.id = x.A WHERE c.id IS NULL;

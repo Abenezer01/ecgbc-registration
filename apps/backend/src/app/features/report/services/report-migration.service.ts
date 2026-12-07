@@ -1,4 +1,6 @@
-import { isNonSubmittedReportStatus } from "../enums/report-status.enum";
+import { Decimal } from "@prisma/client/runtime/library";
+import { isNonSubmittedReportStatus, submittedReportStatusWhere } from "../enums/report-status.enum";
+import { calculateExpectedFeeForMember } from "../../finance/services/fee-resolver.service";
 
 export type MigrationFeeMode = "NONE" | "MANUAL" | "AUTO";
 
@@ -11,6 +13,10 @@ export interface ReportMigrationOptions {
   keepEmptyNotReported?: boolean;
   /** Fee mode assigned to newly created ReportRequest rows (default: "NONE"). */
   feeMode?: MigrationFeeMode;
+  /** Default amount used for paid legacy reports when no FeeRule or CategoryFeeRate matches (default: 0). */
+  defaultPaidAmount?: number;
+  /** Skip creating ReportingFee rows for paid legacy reports (default: false). */
+  skipFinanceSync?: boolean;
 }
 
 export interface LegacyReportRow {
@@ -57,6 +63,20 @@ export interface ReportMigrationAnomaly {
   hasCrv: boolean;
 }
 
+export interface PaidReportFinanceSyncSummary {
+  totalEligiblePaidReports: number;
+  feesCreated: number;
+  matchedByFeeRule: number;
+  matchedByCategoryRate: number;
+  fallbackDefaultAmount: number;
+  totalAmountSynced: number;
+  byYear: Array<{
+    year: number;
+    paidReportsCount: number;
+    totalAmount: number;
+  }>;
+}
+
 export interface ReportMigrationResult {
   mode: "APPLY" | "DRY_RUN";
   totalUnlinkedLegacyRows: number;
@@ -66,6 +86,7 @@ export interface ReportMigrationResult {
   totalDeletedPlaceholders: number;
   anomalies: ReportMigrationAnomaly[];
   byYear: YearMigrationSummary[];
+  financeSync: PaidReportFinanceSyncSummary;
 }
 
 function hasText(val: string | null | undefined): boolean {
@@ -89,7 +110,218 @@ export function buildHistoricalRequestTitle(year: number): string {
 }
 
 /**
- * Migrates legacy unlinked `Report` rows (`reportRequestId = null`) into the `ReportRequest` format.
+ * Resolves the fee amount & currency for a legacy paid report using:
+ * 1) Active FeeRule (via calculateExpectedFeeForMember)
+ * 2) CategoryFeeRate (matching memberCategoryId or typeId)
+ * 3) Fallback defaultPaidAmount (0 by default)
+ */
+function resolveLegacyFeeAmount(
+  member: { typeId: string; memberCategoryId: string | null; councilFellowshipId: string },
+  reportRequestId: string | null,
+  feeRules: any[],
+  categoryRateMap: Map<string, { amount: any; currency: string }>,
+  defaultPaidAmount: number
+): { amount: number; currency: string; feeRuleId: string | null; source: "rule" | "category" | "default" } {
+  if (feeRules.length > 0) {
+    const matchedRule = calculateExpectedFeeForMember(member, feeRules, reportRequestId);
+    if (matchedRule && matchedRule.amount !== undefined && matchedRule.amount !== null) {
+      return {
+        amount: Number(matchedRule.amount),
+        currency: matchedRule.currency || "ETB",
+        feeRuleId: matchedRule.id,
+        source: "rule",
+      };
+    }
+  }
+
+  const catRate =
+    (member.memberCategoryId && categoryRateMap.get(member.memberCategoryId)) ||
+    categoryRateMap.get(member.typeId);
+
+  if (catRate) {
+    return {
+      amount: Number(catRate.amount),
+      currency: catRate.currency || "ETB",
+      feeRuleId: null,
+      source: "category",
+    };
+  }
+
+  return {
+    amount: defaultPaidAmount,
+    currency: "ETB",
+    feeRuleId: null,
+    source: "default",
+  };
+}
+
+/**
+ * Syncs paid legacy/submitted member reports (those with bankReference or crv and no ReportingFee yet)
+ * into `ReportingFee` records marked `PAID` so they appear in Finance (/finance and /finance/fees).
+ */
+export async function syncPaidReportsToFinance(
+  tx: any,
+  options: { apply?: boolean; defaultPaidAmount?: number } = {}
+): Promise<PaidReportFinanceSyncSummary> {
+  const apply = Boolean(options.apply);
+  const defaultPaidAmount = Number.isFinite(options.defaultPaidAmount)
+    ? Number(options.defaultPaidAmount)
+    : 0;
+
+  const candidateReports = await tx.report.findMany({
+    where: {
+      memberId: { not: null },
+      reportingFee: null,
+      ...submittedReportStatusWhere,
+      OR: [
+        { bankReference: { not: null } },
+        { crv: { not: null } },
+      ],
+    },
+    include: {
+      member: {
+        select: {
+          id: true,
+          typeId: true,
+          memberCategoryId: true,
+          councilFellowshipId: true,
+        },
+      },
+      status: { select: { value: true } },
+    },
+    orderBy: [{ year: "asc" }, { reportedAt: "asc" }],
+  });
+
+  // Filter out empty string bankReference/crv or non-submitted statuses in JS as well (handles mocks/empty strings)
+  const paidReports = candidateReports.filter(
+    (r: any) =>
+      r.member &&
+      !isNonSubmittedReportStatus(r.status?.value) &&
+      (hasText(r.bankReference) || hasText(r.crv))
+  );
+
+  if (paidReports.length === 0) {
+    return {
+      totalEligiblePaidReports: 0,
+      feesCreated: 0,
+      matchedByFeeRule: 0,
+      matchedByCategoryRate: 0,
+      fallbackDefaultAmount: 0,
+      totalAmountSynced: 0,
+      byYear: [],
+    };
+  }
+
+  const [feeRules, categoryRates] = await Promise.all([
+    tx.feeRule?.findMany
+      ? tx.feeRule.findMany({
+          where: { isActive: true },
+          include: { fellowships: { select: { id: true } } },
+          orderBy: { priority: "desc" },
+        })
+      : Promise.resolve([]),
+    tx.categoryFeeRate?.findMany
+      ? tx.categoryFeeRate.findMany()
+      : Promise.resolve([]),
+  ]);
+
+  const categoryRateMap = new Map<string, { amount: any; currency: string }>();
+  for (const rate of categoryRates || []) {
+    categoryRateMap.set(rate.categoryId, {
+      amount: rate.amount,
+      currency: rate.currency || "ETB",
+    });
+  }
+
+  let matchedByFeeRule = 0;
+  let matchedByCategoryRate = 0;
+  let fallbackDefaultAmount = 0;
+  let totalAmountSynced = 0;
+  const yearAgg = new Map<number, { count: number; totalAmount: number }>();
+
+  const rowsToCreate: any[] = [];
+
+  for (const report of paidReports) {
+    const resolved = resolveLegacyFeeAmount(
+      report.member,
+      report.reportRequestId ?? null,
+      feeRules || [],
+      categoryRateMap,
+      defaultPaidAmount
+    );
+
+    if (resolved.source === "rule") matchedByFeeRule++;
+    else if (resolved.source === "category") matchedByCategoryRate++;
+    else fallbackDefaultAmount++;
+
+    totalAmountSynced += resolved.amount;
+    const prev = yearAgg.get(report.year) || { count: 0, totalAmount: 0 };
+    prev.count += 1;
+    prev.totalAmount += resolved.amount;
+    yearAgg.set(report.year, prev);
+
+    // Preserve CRV when explicitly present or when legacy bankReference holds a CRV token
+    const extractedCrv = hasText(report.crv)
+      ? report.crv.trim()
+      : hasText(report.bankReference) && report.bankReference.toUpperCase().includes("CRV")
+      ? report.bankReference.trim()
+      : null;
+
+    rowsToCreate.push({
+      reportId: report.id,
+      memberId: report.memberId,
+      amount: new Decimal(resolved.amount),
+      baseAmount: new Decimal(resolved.amount),
+      paidAmount: resolved.amount,
+      currency: resolved.currency,
+      currentActionState: "PAID",
+      isLate: false,
+      isOverridden: false,
+      feeRuleId: resolved.feeRuleId,
+      crv: extractedCrv,
+      note: "Migrated from legacy paid report",
+      paidAt: report.reportedAt ? new Date(report.reportedAt) : report.createdAt ? new Date(report.createdAt) : new Date(),
+    });
+  }
+
+  let feesCreated = 0;
+  if (apply && rowsToCreate.length > 0) {
+    if (typeof tx.reportingFee?.createMany === "function") {
+      const res = await tx.reportingFee.createMany({
+        data: rowsToCreate,
+        skipDuplicates: true,
+      });
+      feesCreated = res?.count ?? rowsToCreate.length;
+    } else {
+      for (const row of rowsToCreate) {
+        await tx.reportingFee.create({ data: row });
+        feesCreated++;
+      }
+    }
+  }
+
+  const byYear = Array.from(yearAgg.entries())
+    .sort(([a], [b]) => a - b)
+    .map(([year, stats]) => ({
+      year,
+      paidReportsCount: stats.count,
+      totalAmount: stats.totalAmount,
+    }));
+
+  return {
+    totalEligiblePaidReports: paidReports.length,
+    feesCreated,
+    matchedByFeeRule,
+    matchedByCategoryRate,
+    fallbackDefaultAmount,
+    totalAmountSynced,
+    byYear,
+  };
+}
+
+/**
+ * Migrates legacy unlinked `Report` rows (`reportRequestId = null`) into the `ReportRequest` format,
+ * and ensures paid reports (carrying a bankReference or CRV) have corresponding `PAID` ReportingFee rows in Finance.
  * Designed to be idempotent and safe to run in dry-run mode before applying.
  */
 export async function migrateLegacyReportsToReportRequests(
@@ -100,6 +332,8 @@ export async function migrateLegacyReportsToReportRequests(
   const activeYearsSet = new Set<number>(options.activeYears || []);
   const keepEmptyNotReported = Boolean(options.keepEmptyNotReported);
   const feeMode: MigrationFeeMode = options.feeMode || "NONE";
+  const skipFinanceSync = Boolean(options.skipFinanceSync);
+  const defaultPaidAmount = options.defaultPaidAmount ?? 0;
 
   const unlinkedReports: LegacyReportRow[] = await prismaClient.report.findMany({
     where: { reportRequestId: null },
@@ -123,19 +357,6 @@ export async function migrateLegacyReportsToReportRequests(
     },
   });
 
-  if (unlinkedReports.length === 0) {
-    return {
-      mode: apply ? "APPLY" : "DRY_RUN",
-      totalUnlinkedLegacyRows: 0,
-      requestsCreated: 0,
-      requestsReused: 0,
-      totalLinkedRows: 0,
-      totalDeletedPlaceholders: 0,
-      anomalies: [],
-      byYear: [],
-    };
-  }
-
   // Group legacy rows by reporting year
   const rowsByYear = new Map<number, LegacyReportRow[]>();
   for (const row of unlinkedReports) {
@@ -148,11 +369,13 @@ export async function migrateLegacyReportsToReportRequests(
 
   // Pre-fetch existing ReportRequests for those years (pick oldest created per year for determinism)
   const existingRequests: Array<{ id: string; year: number; isActive: boolean }> =
-    await prismaClient.reportRequest.findMany({
-      where: { year: { in: sortedYears } },
-      orderBy: { createdAt: "asc" },
-      select: { id: true, year: true, isActive: true },
-    });
+    sortedYears.length > 0
+      ? await prismaClient.reportRequest.findMany({
+          where: { year: { in: sortedYears } },
+          orderBy: { createdAt: "asc" },
+          select: { id: true, year: true, isActive: true },
+        })
+      : [];
 
   const existingRequestByYear = new Map<number, { id: string; isActive: boolean }>();
   for (const req of existingRequests) {
@@ -297,6 +520,18 @@ export async function migrateLegacyReportsToReportRequests(
       });
     }
 
+    const financeSync = skipFinanceSync
+      ? {
+          totalEligiblePaidReports: 0,
+          feesCreated: 0,
+          matchedByFeeRule: 0,
+          matchedByCategoryRate: 0,
+          fallbackDefaultAmount: 0,
+          totalAmountSynced: 0,
+          byYear: [],
+        }
+      : await syncPaidReportsToFinance(tx, { apply, defaultPaidAmount });
+
     return {
       mode: apply ? "APPLY" : "DRY_RUN",
       totalUnlinkedLegacyRows: unlinkedReports.length,
@@ -306,6 +541,7 @@ export async function migrateLegacyReportsToReportRequests(
       totalDeletedPlaceholders,
       anomalies,
       byYear,
+      financeSync,
     };
   };
 

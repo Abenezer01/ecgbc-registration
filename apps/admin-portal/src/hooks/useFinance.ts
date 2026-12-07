@@ -20,6 +20,7 @@ export interface ReportingFee {
   currency: string;
   currentActionState: "DRAFT" | "ISSUED" | "PROCESSING" | "PAID" | "RECONCILED";
 
+  crv?: string;
   note?: string;
   sentAt?: string;
   paidAt?: string;
@@ -124,6 +125,7 @@ export function useReportingFees(params: {
   limit?: number;
   status?: string;
   memberId?: string;
+  search?: string;
 }) {
   return useQuery<{ fees: ReportingFee[]; total: number }>({
     queryKey: ["finance-fees", params],
@@ -132,8 +134,9 @@ export function useReportingFees(params: {
         params: {
           _page: params.page || 1,
           _limit: params.limit || 20,
-          status: params.status,
-          memberId: params.memberId,
+          status: params.status || undefined,
+          memberId: params.memberId || undefined,
+          search: params.search || undefined,
         },
       });
       const data = extractPaginatedData(res);

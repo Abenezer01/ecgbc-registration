@@ -132,6 +132,42 @@ JOIN reportrequest rr ON rr.`year` = r.`year`
 SET r.`reportRequestId` = rr.`id`
 WHERE r.`reportRequestId` IS NULL;
 
+-- 4) Create PAID ReportingFee rows for legacy paid member reports (those with bankReference or crv)
+--    so historical paid reports appear in Finance (/finance and /finance/fees).
+INSERT INTO reportingfee
+  (`id`, `reportId`, `memberId`, `amount`, `paidAmount`, `baseAmount`, `currency`, `currentActionState`, `isLate`, `isOverridden`, `crv`, `note`, `paidAt`, `created_at`, `updated_at`)
+SELECT
+  UUID(),
+  r.`id`,
+  r.`memberId`,
+  COALESCE(cfr.`amount`, 0.00),
+  COALESCE(CAST(cfr.`amount` AS DOUBLE), 0),
+  COALESCE(cfr.`amount`, 0.00),
+  COALESCE(cfr.`currency`, 'ETB'),
+  'PAID',
+  0,
+  0,
+  COALESCE(
+    NULLIF(TRIM(r.`crv`), ''),
+    IF(UPPER(COALESCE(r.`bankReference`, '')) LIKE '%CRV%', TRIM(r.`bankReference`), NULL)
+  ),
+  'Migrated from legacy paid report',
+  COALESCE(r.`reportedAt`, r.`created_at`, NOW(3)),
+  NOW(3),
+  NOW(3)
+FROM report r
+JOIN member m ON m.`id` = r.`memberId`
+JOIN datalookup d ON d.`id` = r.`statusId`
+LEFT JOIN categoryfeerate cfr ON cfr.`categoryId` = COALESCE(m.`memberCategoryId`, m.`typeId`)
+LEFT JOIN reportingfee rf ON rf.`reportId` = r.`id`
+WHERE r.`memberId` IS NOT NULL
+  AND rf.`id` IS NULL
+  AND LOWER(d.`value`) NOT IN ('not_reported', 'pending')
+  AND (
+    NULLIF(TRIM(COALESCE(r.`bankReference`, '')), '') IS NOT NULL
+    OR NULLIF(TRIM(COALESCE(r.`crv`, '')), '') IS NOT NULL
+  );
+
 INSERT INTO staff
   (`id`, `email`, `fullName`, `firstName`, `lastName`, `phoneNumber`, `password`, `avatar`, `passwordResetToken`, `passwordResetExpiresIn`, `roleId`, `stateId`, `created_at`, `updated_at`)
 SELECT
