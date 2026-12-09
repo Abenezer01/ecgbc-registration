@@ -16,7 +16,7 @@ import {
   useUpdateMemberFile,
 } from "@/hooks/useMemberFiles";
 import { useAuth } from "@/hooks/useAuth";
-import { PERMISSIONS } from "@/lib/permissions";
+import { PERMISSIONS, filterAllowedFileTypes } from "@/lib/permissions";
 import { useMemberProfileTabs } from "../../components/useMemberProfileTabs";
 import { useDataLookups } from "@/hooks/useDataLookups";
 import { fileUrl } from "@/lib/file-url";
@@ -39,7 +39,7 @@ export default function DocumentsPage() {
 
   const { data: member, isLoading: memberLoading } = useMember(id);
   const { data: documentCompleteness } = useDocumentCompleteness(id);
-  const { hasPermission, hasAnyPermission } = useAuth();
+  const { hasPermission, hasAnyPermission, rbac } = useAuth();
   const { visibleTabs } = useMemberProfileTabs(id);
 
   // ── permissions ─────────────────────────────────────────────────────────────
@@ -86,7 +86,10 @@ export default function DocumentsPage() {
   const [previewBlobUrl, setPreviewBlobUrl] = useState<string | null>(null);
   const [layoutOption, setLayoutOption] = useState<"standard" | "preprinted">("standard");
 
-  const fileCategoryOptions = lookups.filter((l) => l.type === "Document Type");
+  const fileCategoryOptions = filterAllowedFileTypes(
+    lookups.filter((l) => l.type === "Document Type"),
+    rbac
+  );
 
   // ── upload handlers ───────────────────────────────────────────────────────────
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {

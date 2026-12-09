@@ -79,6 +79,7 @@ export interface Role {
     value?: string;
     description?: string;
   };
+  allowedFileTypes?: string[] | null;
   permissions?: Permission[];
   _count?: {
     staffs: number;
@@ -114,6 +115,9 @@ export interface AuthData {
 
 export interface RBACScope {
   allowedFellowshipIds?: string[];
+  allowedTypeValues?: string[];
+  allowedFileTypeIds?: string[];
+  activeOnly?: boolean;
   permissions?: string[];
   role?: {
     id?: string;
@@ -145,6 +149,7 @@ export interface Staff {
   roleId?: string;
   effectivePermissions?: string[];
   allowedMemberTypes?: string[] | null;
+  allowedFileTypes?: string[] | null;
   permissionOverrides?: StaffPermissionOverride[];
   _count?: {
     permissionOverrides?: number;

@@ -419,6 +419,20 @@ export const createMember = catchAsync(
 
     boardMembers = JSON.parse(boardMembers);
 
+    if (!reqAny.isAdminRole && Array.isArray(reqAny.rbac?.allowedFileTypeIds) && Array.isArray(memberFiles)) {
+      const allowedFileTypeIds = reqAny.rbac.allowedFileTypeIds as string[];
+      for (const file of memberFiles) {
+        if (!file?.categoryId || !allowedFileTypeIds.includes(file.categoryId)) {
+          return next(
+            new AppError(
+              "You do not have permission to upload one or more of the selected document types",
+              403
+            )
+          );
+        }
+      }
+    }
+
     if (!stateId) {
       const state = (await prisma.dataLookup.findFirst({
         where: { value: CommonObjectState.ACTIVE },

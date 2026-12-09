@@ -12,6 +12,7 @@ import {
   Check,
   X,
   Lock,
+  FolderLock,
 } from "lucide-react";
 import { Badge, Button, Input } from "@/components/ui";
 import {
@@ -26,6 +27,7 @@ import { cn } from "@/lib/utils";
 import { PermissionWorkbench } from "../components/PermissionWorkbench";
 import { PermissionDiffBar } from "../components/PermissionDiffBar";
 import { RoleStaffTab } from "../components/RoleStaffTab";
+import { RoleFileTypesTab } from "../components/RoleFileTypesTab";
 import { CloneRoleModal } from "../components/CloneRoleModal";
 
 export default function RoleDetailWorkbenchPage() {
@@ -38,7 +40,7 @@ export default function RoleDetailWorkbenchPage() {
   const { data: catalog, isLoading: catalogLoading } = usePermissionCatalog();
   const { mutateAsync: updateRole, isPending: saving } = useUpdateRole();
 
-  const [activeTab, setActiveTab] = useState<"permissions" | "staff">("permissions");
+  const [activeTab, setActiveTab] = useState<"permissions" | "file-types" | "staff">("permissions");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [cloneOpen, setCloneOpen] = useState(false);
 
@@ -268,6 +270,23 @@ export default function RoleDetailWorkbenchPage() {
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab("file-types")}
+            className={cn(
+              "inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all",
+              activeTab === "file-types"
+                ? "bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300"
+                : "text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+            )}
+          >
+            <FolderLock className="h-4 w-4" />
+            Document Types (
+            {Array.isArray(role.allowedFileTypes) && role.allowedFileTypes.length > 0
+              ? `${role.allowedFileTypes.length} restricted`
+              : "All"}
+            )
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab("staff")}
             className={cn(
               "inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all",
@@ -296,6 +315,15 @@ export default function RoleDetailWorkbenchPage() {
               ? "The Owner system role automatically retains every permission across the platform and cannot be restricted."
               : "You have read-only access to role permissions (missing role.update)."
           }
+        />
+      ) : activeTab === "file-types" ? (
+        <RoleFileTypesTab
+          role={role}
+          readOnly={isReadOnly}
+          saving={saving}
+          onSave={async (allowedFileTypes) => {
+            await updateRole({ id: role.id, allowedFileTypes });
+          }}
         />
       ) : (
         <RoleStaffTab role={role} onRoleUpdated={() => refetchRole()} />

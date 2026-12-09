@@ -77,6 +77,19 @@ async function assertAccessToFellowshipId(req: Request, fellowshipId: string) {
   }
 }
 
+function assertFileTypeAllowed(req: Request, categoryId: string | null | undefined) {
+  const reqAny = req as any;
+  if (reqAny.isAdminRole) return;
+  const allowedFileTypeIds = reqAny.rbac?.allowedFileTypeIds as string[] | undefined;
+  if (allowedFileTypeIds === undefined) return;
+  if (!categoryId || !allowedFileTypeIds.includes(categoryId)) {
+    throw new AppError(
+      "You do not have permission to access or modify this document type",
+      403
+    );
+  }
+}
+
 /**
  * Upload Middleware
  */
@@ -177,6 +190,9 @@ export const getExpiringFiles = catchAsync(
       } else {
         whereFilters.id = { in: [] };
       }
+      if (Array.isArray(reqAny.rbac?.allowedFileTypeIds)) {
+        whereFilters.categoryId = { in: reqAny.rbac.allowedFileTypeIds };
+      }
     }
 
     const files = await prisma.file.findMany({
@@ -213,6 +229,7 @@ export const getFile = catchAsync(
     // RBAC: ensure access to referenced entity
     if (file.memberId) {
       await assertAccessToMemberId(req, file.memberId);
+      assertFileTypeAllowed(req, file.categoryId);
     } else if (file.councilFellowshipId) {
       await assertAccessToFellowshipId(req, file.councilFellowshipId);
     }
@@ -225,19 +242,21 @@ export const createMemberFile = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
     console.log(req.body);
 
-    let { member, file, fileName, expiryDate } = req.body;
+    let { member, file, fileName, expiryDate, categoryId } = req.body;
 
-    // RBAC: ensure staff can access the member
+    // RBAC: ensure staff can access the member and file type
     await assertAccessToMemberId(req, member);
+    assertFileTypeAllowed(req, categoryId);
 
     const newFile = await prisma.file.create({
       data: {
         memberId: member,
         fileName: fileName,
         file: file ? file : "",
+        ...(categoryId ? { categoryId } : {}),
         ...(expiryDate ? { expiryDate: new Date(expiryDate) } : {}),
       },
-      include: { member: true, councilFellowship: true },
+      include: { member: true, councilFellowship: true, category: true },
     });
 
     sendSuccessResponse(res, { file: newFile });
@@ -250,8 +269,11 @@ export const bulkUploadMemberFiles = catchAsync(
 
     let { member, memberFiles ,isFromSelamMinster} = req.body;
 
-    // RBAC: ensure staff can access the member
+    // RBAC: ensure staff can access the member and all requested file types
     await assertAccessToMemberId(req, member);
+    for (const file of memberFiles) {
+      assertFileTypeAllowed(req, file.categoryId);
+    }
 
     const memberExists = await prisma.member.findUnique({ where: { id: member } });
     if (!memberExists) {
@@ -261,14 +283,15 @@ export const bulkUploadMemberFiles = catchAsync(
     const createdFileRecords: any[] = [];
 
     for (const file of memberFiles) {
-   const newFileRecord =   await prisma.file.create({
+      const newFileRecord = await prisma.file.create({
         data: {
           memberId: member,
           fileName: file.fileName,
           file: file ? file.file : "",
-          isFromSelamMinster:isFromSelamMinster ==='true'?true:false
+          ...(file.categoryId ? { categoryId: file.categoryId } : {}),
+          isFromSelamMinster: isFromSelamMinster === "true",
         },
-        include: { member: true, councilFellowship: true },
+        include: { member: true, councilFellowship: true, category: true },
       });
       createdFileRecords.push(newFileRecord);
     }
@@ -348,11 +371,15 @@ export const updateFile = catchAsync(
     // RBAC
     if (existing.memberId) {
       await assertAccessToMemberId(req, existing.memberId);
+      assertFileTypeAllowed(req, existing.categoryId);
     } else if (existing.councilFellowshipId) {
       await assertAccessToFellowshipId(req, existing.councilFellowshipId);
     }
 
     const { fileName, categoryId, expiryDate } = req.body;
+    if (existing.memberId && categoryId !== undefined) {
+      assertFileTypeAllowed(req, categoryId || null);
+    }
 
     // If a new file was uploaded, delete the old one from disk first
     if (req.body.file && existing.file) {
@@ -398,6 +425,7 @@ export const deleteFile = catchAsync(
     // RBAC: ensure access to referenced entity before deletion
     if (file.memberId) {
       await assertAccessToMemberId(req, file.memberId);
+      assertFileTypeAllowed(req, file.categoryId);
     } else if (file.councilFellowshipId) {
       await assertAccessToFellowshipId(req, file.councilFellowshipId);
     }

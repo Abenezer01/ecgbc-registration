@@ -8,6 +8,7 @@ import { useNameReservation } from "@/hooks/useNameReservation";
 import { useFellowships } from "@/hooks/useFellowships";
 import { useDataLookups } from "@/hooks/useDataLookups";
 import { useAuth } from "@/hooks/useAuth";
+import { filterAllowedFileTypes } from "@/lib/permissions";
 import api from "@/lib/api";
 import {
   memberRegistrationSchema,
@@ -62,7 +63,10 @@ export function AddMemberModal({ open, onClose }: AddMemberModalProps) {
   const regionOptions = lookups.filter((l) => l.type === "region");
   const stateOptions = lookups.filter((l) => l.type === "object_state" && l.value !== "object_state_deleted");
   const boardTitleOptions = lookups.filter((l) => l.type === "board_title");
-  const fileCategoryOptions = lookups.filter((l) => l.type === "Document Type");
+  const fileCategoryOptions = filterAllowedFileTypes(
+    lookups.filter((l) => l.type === "Document Type"),
+    rbac
+  );
   const requiredCategoryIds = fileCategoryOptions.filter((c) => c.isRequired).map((c) => c.id);
 
   const fellowshipOptions = useMemo(() => {

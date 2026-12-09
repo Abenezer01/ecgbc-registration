@@ -164,11 +164,18 @@ export function useStaffPermissions(staffId: string) {
       const res = await api.get(`/staff/${staffId}/permissions`);
       return extractData(res) as {
         staffId: string;
-        role: { id: string; name: string; type?: { value?: string; description?: string } } | null;
+        role: {
+          id: string;
+          name: string;
+          type?: { value?: string; description?: string };
+          allowedFileTypes?: string[] | null;
+        } | null;
         basePermissions: Permission[];
         permissionOverrides: StaffPermissionOverride[];
         effectivePermissions: string[];
         allowedMemberTypes: string[] | null;
+        allowedFileTypes: string[] | null;
+        effectiveFileTypes: string[] | null;
       };
     },
     enabled: !!staffId,
@@ -182,14 +189,17 @@ export function useUpdateStaffPermissions() {
       staffId,
       overrides,
       allowedMemberTypes,
+      allowedFileTypes,
     }: {
       staffId: string;
       overrides?: Array<{ permissionId: string; effect: "GRANT" | "DENY"; reason?: string }>;
       allowedMemberTypes?: string[] | null;
+      allowedFileTypes?: string[] | null;
     }) => {
       const res = await api.put(`/staff/${staffId}/permissions`, {
         overrides,
         allowedMemberTypes,
+        allowedFileTypes,
       });
       return extractData(res);
     },

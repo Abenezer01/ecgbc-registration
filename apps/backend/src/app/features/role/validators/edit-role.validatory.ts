@@ -20,5 +20,20 @@ export const editRoleValidator = [
       }
       return true;
     }),
+  check("allowedFileTypes")
+    .optional({ nullable: true })
+    .custom((value: unknown) => {
+      if (value === null) return true;
+      if (!Array.isArray(value)) {
+        throw new Error("allowedFileTypes must be an array of valid UUIDs or null.");
+      }
+      const isValid = value.every(
+        (id) => typeof id === "string" && UUID_REGEX.test(id)
+      );
+      if (!isValid) {
+        throw new Error("allowedFileTypes must contain only valid UUIDs.");
+      }
+      return true;
+    }),
   validate,
 ];

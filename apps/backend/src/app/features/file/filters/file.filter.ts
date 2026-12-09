@@ -48,7 +48,13 @@ if(query.isFromSelamMinster){
 
     // RBAC scoping
     const isAdmin = Boolean((req as any).isAdminRole);
-    const rbac = (req as any).rbac as { allowedFellowshipIds?: string[]; allowedCategoryIds?: string[] } | undefined;
+    const rbac = (req as any).rbac as
+      | {
+          allowedFellowshipIds?: string[];
+          allowedCategoryIds?: string[];
+          allowedFileTypeIds?: string[];
+        }
+      | undefined;
     console.log('isAdmin:', isAdmin);
     console.log('rbac:', rbac);
     if (!isAdmin && rbac) {
@@ -64,6 +70,13 @@ if(query.isFromSelamMinster){
         ? { member: { councilFellowshipId: { in: rbac.allowedFellowshipIds } } }
         : {};
       filters = { ...filters, ...fellowshipScope, ...categoryScope, ...fellowshipMemberScope } as IFilter;
+
+      if (Array.isArray(rbac.allowedFileTypeIds)) {
+        const fileTypeCondition = { categoryId: { in: rbac.allowedFileTypeIds } };
+        filters = filters.OR
+          ? ({ AND: [filters, fileTypeCondition] } as IFilter)
+          : ({ ...filters, ...fileTypeCondition } as IFilter);
+      }
     }
 
     req.filters = filters;

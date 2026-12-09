@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import api from "../lib/api";
 import { extractData, extractPaginatedData } from "../lib/response-parser";
+import { useAuth } from "@/hooks/useAuth";
+import { filterAllowedFileTypes } from "@/lib/permissions";
 
 export interface DocumentType {
   id: string;
@@ -42,13 +44,16 @@ export interface DocumentCompletenessResult {
  * Hook to check document completeness for a member
  */
 export function useDocumentCompleteness(memberId: string) {
+  const { rbac } = useAuth();
+  const allowedKey = rbac?.allowedFileTypeIds ? rbac.allowedFileTypeIds.join(",") : "all";
   return useQuery({
-    queryKey: ["document-completeness", memberId],
+    queryKey: ["document-completeness", memberId, allowedKey],
     queryFn: async () => {
       // Fetch required document types
       const typesRes = await api.get("/data-lookups?category=FILE_TYPE&type=Document Type");
       const typesData = extractPaginatedData(typesRes).data;
-      const documentTypes = ((typesData as any).dataLookups || (typesData as any).lookups || []) as DocumentType[];
+      const allDocumentTypes = ((typesData as any).dataLookups || (typesData as any).lookups || []) as DocumentType[];
+      const documentTypes = filterAllowedFileTypes(allDocumentTypes, rbac);
       const requiredTypes = documentTypes.filter(dt => !!(dt.documentRequirement?.isRequired ?? dt.isRequired));
 
       // Fetch uploaded files for member
@@ -81,12 +86,15 @@ export function useDocumentCompleteness(memberId: string) {
  * Hook to get all required document types (FILE_TYPE category)
  */
 export function useRequiredDocumentTypes() {
+  const { rbac } = useAuth();
+  const allowedKey = rbac?.allowedFileTypeIds ? rbac.allowedFileTypeIds.join(",") : "all";
   return useQuery({
-    queryKey: ["document-types"],
+    queryKey: ["document-types", allowedKey],
     queryFn: async () => {
       const res = await api.get("/data-lookups?category=FILE_TYPE&type=Document Type");
       const { data } = extractPaginatedData(res);
-      return ((data as any).dataLookups || (data as any).lookups || (data as any).dataLookups || []) as DocumentType[];
+      const allTypes = ((data as any).dataLookups || (data as any).lookups || []) as DocumentType[];
+      return filterAllowedFileTypes(allTypes, rbac);
     },
   });
 }

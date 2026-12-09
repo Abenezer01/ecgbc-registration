@@ -112,6 +112,7 @@ export function useUpdateRole() {
       name?: string;
       description?: string;
       permissions?: string[];
+      allowedFileTypes?: string[] | null;
     }) => {
       const res = await api.patch(`/role/${id}`, payload);
       return extractData(res) as { role: Role };
@@ -119,7 +120,7 @@ export function useUpdateRole() {
     onSuccess: (_, variables) => {
       qc.invalidateQueries({ queryKey: ["roles"] });
       qc.invalidateQueries({ queryKey: ["roles", variables.id] });
-      toast.success("Role permissions saved");
+      toast.success("Role settings saved");
     },
     onError: (err: any) => {
       toast.error(err?.response?.data?.message || "Failed to update role");

@@ -11,7 +11,20 @@ export interface EffectiveStaffAccess {
     allowedFellowshipIds: string[];
     activeOnly: boolean;
     allowedTypeValues?: string[];
+    allowedFileTypeIds?: string[];
   } | null;
+}
+
+function resolveEffectiveFileTypeIds(staff: any): string[] | undefined {
+  if (Array.isArray(staff.allowedFileTypes)) {
+    const raw = staff.allowedFileTypes as string[];
+    if (raw.includes("*")) return undefined;
+    return raw;
+  }
+  if (Array.isArray(staff.role?.allowedFileTypes) && staff.role.allowedFileTypes.length > 0) {
+    return staff.role.allowedFileTypes as string[];
+  }
+  return undefined;
 }
 
 /**
@@ -113,11 +126,13 @@ export async function resolveStaffAccess(staffId: string): Promise<EffectiveStaf
       Array.isArray(staff.allowedMemberTypes) && (staff.allowedMemberTypes as any[]).length > 0
         ? (staff.allowedMemberTypes as string[])
         : undefined;
+    const allowedFileTypeIds = resolveEffectiveFileTypeIds(staff);
 
     rbac = {
       allowedFellowshipIds,
       activeOnly,
       ...(allowedTypeValues ? { allowedTypeValues } : {}),
+      ...(allowedFileTypeIds !== undefined ? { allowedFileTypeIds } : {}),
     };
   }
 

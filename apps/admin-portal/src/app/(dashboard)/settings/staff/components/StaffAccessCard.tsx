@@ -12,10 +12,12 @@ import {
   Minus,
   Layers,
   ExternalLink,
+  FolderLock,
 } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent, Button, Badge, Input } from "@/components/ui";
 import { useStaffPermissions, useUpdateStaffPermissions } from "@/hooks/useStaff";
 import { usePermissionCatalog } from "@/hooks/useRoles";
+import { useDataLookups } from "@/hooks/useDataLookups";
 import { useAuth } from "@/hooks/useAuth";
 import { PERMISSIONS, RISK_META, groupPermissionsByModule } from "@/lib/permissions";
 import type { Permission } from "@/types";
@@ -33,8 +35,17 @@ export function StaffAccessCard({ staffId }: { staffId: string }) {
 
   const { data: permData, isLoading } = useStaffPermissions(staffId);
   const { data: catalog } = usePermissionCatalog();
+  const { data: lookups = [] } = useDataLookups();
   const { mutateAsync: updateStaffPermissions, isPending: saving } =
     useUpdateStaffPermissions();
+
+  const documentTypes = useMemo(
+    () =>
+      lookups
+        .filter((l) => l.type === "Document Type")
+        .sort((a, b) => a.description.localeCompare(b.description)),
+    [lookups]
+  );
 
   const [search, setSearch] = useState("");
   const [filterMode, setFilterMode] = useState<"all" | "overrides" | "effective">("all");
@@ -42,6 +53,8 @@ export function StaffAccessCard({ staffId }: { staffId: string }) {
     Record<string, { effect: "GRANT" | "DENY"; reason?: string }>
   >({});
   const [allowedTypes, setAllowedTypes] = useState<string[]>([]);
+  const [fileTypeMode, setFileTypeMode] = useState<"inherit" | "all" | "custom">("inherit");
+  const [allowedFileTypeIds, setAllowedFileTypeIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (!permData) return;
@@ -54,6 +67,17 @@ export function StaffAccessCard({ staffId }: { staffId: string }) {
     }
     setOverrideMap(nextMap);
     setAllowedTypes(permData.allowedMemberTypes || []);
+    const rawFileTypes = permData.allowedFileTypes;
+    if (!Array.isArray(rawFileTypes)) {
+      setFileTypeMode("inherit");
+      setAllowedFileTypeIds([]);
+    } else if (rawFileTypes.includes("*")) {
+      setFileTypeMode("all");
+      setAllowedFileTypeIds([]);
+    } else {
+      setFileTypeMode("custom");
+      setAllowedFileTypeIds(rawFileTypes);
+    }
   }, [permData]);
 
   const allPermissions = catalog?.permissions || [];
@@ -82,8 +106,19 @@ export function StaffAccessCard({ staffId }: { staffId: string }) {
     }
     const initTypes = (permData.allowedMemberTypes || []).slice().sort().join(",");
     const nextTypes = allowedTypes.slice().sort().join(",");
-    return initTypes !== nextTypes;
-  }, [permData, overrideMap, allowedTypes]);
+    if (initTypes !== nextTypes) return true;
+
+    const serializedNextFileTypes =
+      fileTypeMode === "inherit"
+        ? null
+        : fileTypeMode === "all"
+          ? ["*"]
+          : allowedFileTypeIds.slice().sort();
+    const initRawFileTypes = Array.isArray(permData.allowedFileTypes)
+      ? permData.allowedFileTypes.slice().sort()
+      : null;
+    return JSON.stringify(initRawFileTypes) !== JSON.stringify(serializedNextFileTypes);
+  }, [permData, overrideMap, allowedTypes, fileTypeMode, allowedFileTypeIds]);
 
   const setPermissionState = (perm: Permission, mode: "INHERIT" | "GRANT" | "DENY") => {
     if (!canManageOverrides || isOwner) return;
@@ -105,16 +140,30 @@ export function StaffAccessCard({ staffId }: { staffId: string }) {
     );
   };
 
+  const toggleFileType = (id: string) => {
+    if (!canManageOverrides || isOwner) return;
+    setAllowedFileTypeIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
   const handleSave = async () => {
     const overrides = Object.entries(overrideMap).map(([permissionId, val]) => ({
       permissionId,
       effect: val.effect,
       reason: val.reason,
     }));
+    const serializedFileTypes =
+      fileTypeMode === "inherit"
+        ? null
+        : fileTypeMode === "all"
+          ? ["*"]
+          : allowedFileTypeIds;
     await updateStaffPermissions({
       staffId,
       overrides,
       allowedMemberTypes: allowedTypes.length > 0 ? allowedTypes : null,
+      allowedFileTypes: serializedFileTypes,
     });
   };
 
@@ -126,6 +175,17 @@ export function StaffAccessCard({ staffId }: { staffId: string }) {
     }
     setOverrideMap(nextMap);
     setAllowedTypes(permData.allowedMemberTypes || []);
+    const rawFileTypes = permData.allowedFileTypes;
+    if (!Array.isArray(rawFileTypes)) {
+      setFileTypeMode("inherit");
+      setAllowedFileTypeIds([]);
+    } else if (rawFileTypes.includes("*")) {
+      setFileTypeMode("all");
+      setAllowedFileTypeIds([]);
+    } else {
+      setFileTypeMode("custom");
+      setAllowedFileTypeIds(rawFileTypes);
+    }
   };
 
   if (isLoading) {
@@ -228,6 +288,91 @@ export function StaffAccessCard({ staffId }: { staffId: string }) {
               );
             })}
           </div>
+        </div>
+
+        {/* Member Document Type Access Scope */}
+        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-4 bg-zinc-50/50 dark:bg-zinc-950/30 space-y-3">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
+                <FolderLock className="h-3.5 w-3.5 text-indigo-500" />
+                Allowed Member Document Types
+              </p>
+              <p className="text-xs text-zinc-500 mt-0.5">
+                Override which member document categories this staff member can view, upload, edit, or delete.
+              </p>
+            </div>
+            {fileTypeMode === "inherit" ? (
+              <Badge variant="secondary">
+                Inherit from Role (
+                {Array.isArray(permData?.role?.allowedFileTypes) &&
+                permData.role.allowedFileTypes.length > 0
+                  ? `${permData.role.allowedFileTypes.length} restricted`
+                  : "All"}
+                )
+              </Badge>
+            ) : fileTypeMode === "all" ? (
+              <Badge variant="success">Override: All Types</Badge>
+            ) : (
+              <Badge variant="info">
+                Override: {allowedFileTypeIds.length} Type(s)
+              </Badge>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                { id: "inherit", label: "Inherit from Role" },
+                { id: "all", label: "Allow All Document Types" },
+                { id: "custom", label: "Custom Document Types" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                disabled={!canManageOverrides || isOwner}
+                onClick={() => setFileTypeMode(opt.id)}
+                className={cn(
+                  "px-3 py-1.5 rounded-lg text-xs font-medium border transition-all",
+                  fileTypeMode === opt.id
+                    ? "bg-indigo-50 border-indigo-300 text-indigo-700 dark:bg-indigo-950/50 dark:border-indigo-800 dark:text-indigo-300"
+                    : "bg-white border-zinc-200 text-zinc-600 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-400",
+                  (!canManageOverrides || isOwner) && "opacity-60 cursor-not-allowed"
+                )}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {fileTypeMode === "custom" && (
+            <div className="flex flex-wrap gap-2 pt-1">
+              {documentTypes.map((dt) => {
+                const active = allowedFileTypeIds.includes(dt.id);
+                return (
+                  <button
+                    key={dt.id}
+                    type="button"
+                    disabled={!canManageOverrides || isOwner}
+                    onClick={() => toggleFileType(dt.id)}
+                    className={cn(
+                      "px-3 py-1.5 rounded-lg text-xs font-medium border transition-all",
+                      active
+                        ? "bg-blue-50 border-blue-300 text-blue-700 dark:bg-blue-950/50 dark:border-blue-800 dark:text-blue-300"
+                        : "bg-white border-zinc-200 text-zinc-600 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-400",
+                      (!canManageOverrides || isOwner) && "opacity-60 cursor-not-allowed"
+                    )}
+                  >
+                    {dt.description}
+                  </button>
+                );
+              })}
+              {documentTypes.length === 0 && (
+                <span className="text-xs text-zinc-400">No document types configured.</span>
+              )}
+            </div>
+          )}
         </div>
 
         {isOwner ? (

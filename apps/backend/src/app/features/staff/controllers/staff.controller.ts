@@ -388,6 +388,7 @@ export const getStaffPermissions = catchAsync(
       select: {
         id: true,
         allowedMemberTypes: true,
+        allowedFileTypes: true,
         permissionOverrides: {
           include: {
             permission: true,
@@ -404,12 +405,15 @@ export const getStaffPermissions = catchAsync(
             id: access.staff.role.id,
             name: access.staff.role.name,
             type: access.staff.role.type,
+            allowedFileTypes: access.staff.role.allowedFileTypes ?? null,
           }
         : null,
       basePermissions: access.staff.role?.basePermissions || access.staff.role?.permissions || [],
       permissionOverrides: rawStaff?.permissionOverrides || [],
       effectivePermissions: access.effectivePermissionCodes,
       allowedMemberTypes: rawStaff?.allowedMemberTypes ?? null,
+      allowedFileTypes: rawStaff?.allowedFileTypes ?? null,
+      effectiveFileTypes: access.rbac?.allowedFileTypeIds ?? null,
     });
   }
 );
@@ -417,9 +421,10 @@ export const getStaffPermissions = catchAsync(
 export const updateStaffPermissions = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
     const staffId = req.params.id;
-    const { overrides, allowedMemberTypes } = req.body as {
+    const { overrides, allowedMemberTypes, allowedFileTypes } = req.body as {
       overrides?: Array<{ permissionId: string; effect: "GRANT" | "DENY"; reason?: string }>;
       allowedMemberTypes?: string[] | null;
+      allowedFileTypes?: string[] | null;
     };
 
     const existing = await prisma.staff.findUnique({
@@ -470,15 +475,25 @@ export const updateStaffPermissions = catchAsync(
         }
       }
 
-      if (allowedMemberTypes !== undefined) {
+      if (allowedMemberTypes !== undefined || allowedFileTypes !== undefined) {
+        const staffScopeUpdate: Record<string, any> = {};
+        if (allowedMemberTypes !== undefined) {
+          staffScopeUpdate.allowedMemberTypes =
+            Array.isArray(allowedMemberTypes) && allowedMemberTypes.length > 0
+              ? allowedMemberTypes
+              : null;
+        }
+        if (allowedFileTypes !== undefined) {
+          staffScopeUpdate.allowedFileTypes =
+            allowedFileTypes === null
+              ? null
+              : Array.isArray(allowedFileTypes)
+                ? allowedFileTypes
+                : null;
+        }
         await tx.staff.update({
           where: { id: staffId },
-          data: {
-            allowedMemberTypes:
-              Array.isArray(allowedMemberTypes) && allowedMemberTypes.length > 0
-                ? allowedMemberTypes
-                : null,
-          },
+          data: staffScopeUpdate,
         });
       }
     });
@@ -492,6 +507,7 @@ export const updateStaffPermissions = catchAsync(
         metadata: {
           overrideCount: overrides?.length,
           allowedMemberTypes,
+          allowedFileTypes,
         },
       },
       req
@@ -502,6 +518,7 @@ export const updateStaffPermissions = catchAsync(
       where: { id: staffId },
       select: {
         allowedMemberTypes: true,
+        allowedFileTypes: true,
         permissionOverrides: { include: { permission: true } },
       },
     });
@@ -515,6 +532,8 @@ export const updateStaffPermissions = catchAsync(
       permissionOverrides: updatedRaw?.permissionOverrides || [],
       effectivePermissions: updatedAccess?.effectivePermissionCodes || [],
       allowedMemberTypes: updatedRaw?.allowedMemberTypes ?? null,
+      allowedFileTypes: updatedRaw?.allowedFileTypes ?? null,
+      effectiveFileTypes: updatedAccess?.rbac?.allowedFileTypeIds ?? null,
     });
   }
 );

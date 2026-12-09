@@ -73,9 +73,10 @@ model Role {
   id          String       @id @default(uuid())
   name        String       @unique
   description String       @db.Text
-  typeId      String
-  stateId     String
-  createdAt   DateTime     @default(now()) @map("created_at")
+  typeId           String
+  stateId          String
+  allowedFileTypes Json?
+  createdAt        DateTime     @default(now()) @map("created_at")
   updatedAt   DateTime     @updatedAt @map("updated_at")
   state       DataLookup   @relation("RoleStateLookup", fields: [stateId], references: [id])
   type        DataLookup   @relation("RoleTypeLookup", fields: [typeId], references: [id])
@@ -223,6 +224,7 @@ model Staff {
   roleId                       String
   stateId                      String
   allowedMemberTypes           Json?
+  allowedFileTypes             Json?
   createdAt                    DateTime              @default(now()) @map("created_at")
   updatedAt                    DateTime              @updatedAt @map("updated_at")
   role                         Role                  @relation(fields: [roleId], references: [id])

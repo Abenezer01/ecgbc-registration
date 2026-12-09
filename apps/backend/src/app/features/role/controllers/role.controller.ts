@@ -221,6 +221,7 @@ export const cloneRole = catchAsync(
             : source.description,
         stateId: state.id,
         typeId: type.id,
+        ...(source.allowedFileTypes ? { allowedFileTypes: source.allowedFileTypes } : {}),
         permissions: {
           connect: source.permissions.map((p) => ({ id: p.id })),
         },
@@ -252,7 +253,7 @@ export const cloneRole = catchAsync(
 
 export const updateRole = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
-    const { name, description, permissions } = req.body;
+    const { name, description, permissions, allowedFileTypes } = req.body;
     let role = await prisma.role.findUnique({
       where: { id: req.params.id },
       include: { type: true, permissions: true },
@@ -279,6 +280,21 @@ export const updateRole = catchAsync(
     }
     if (typeof description === "string") {
       updatedData.description = description;
+    }
+
+    if (allowedFileTypes !== undefined) {
+      if (isOwnerRole && Array.isArray(allowedFileTypes) && allowedFileTypes.length > 0) {
+        return next(
+          new AppError(
+            "The Owner system role retains access to all document types automatically.",
+            400
+          )
+        );
+      }
+      updatedData.allowedFileTypes =
+        Array.isArray(allowedFileTypes) && allowedFileTypes.length > 0
+          ? allowedFileTypes
+          : null;
     }
 
     let permissionsToAdd: string[] = [];

@@ -1,4 +1,4 @@
-import type { Permission, PermissionModuleMeta } from "@/types";
+import type { Permission, PermissionModuleMeta, RBACScope } from "@/types";
 
 export const PERMISSIONS = {
   // Dashboard & Analytics
@@ -225,4 +225,17 @@ export function resolveRequiredPermissionIds(
   }
 
   return Array.from(visited);
+}
+
+/**
+ * Filters Document Type options by the caller's effective allowedFileTypeIds scope.
+ * Returns all items when unrestricted (allowedFileTypeIds is undefined).
+ */
+export function filterAllowedFileTypes<T extends { id: string }>(
+  items: T[],
+  rbac?: RBACScope | null
+): T[] {
+  if (!rbac || rbac.allowedFileTypeIds === undefined) return items;
+  const allowed = new Set(rbac.allowedFileTypeIds);
+  return items.filter((item) => allowed.has(item.id));
 }

@@ -5,7 +5,7 @@ import { FolderOpen, FileText, Download, Eye, Plus, CheckCircle2, AlertTriangle,
 import { Button, Modal, ModalFooter, FormField, Input, Select, RowActions, presets } from "@/components/ui";
 import { useMemberFiles, useUploadMemberFiles, useDeleteMemberFile, useUpdateMemberFile } from "@/hooks/useMemberFiles";
 import { useAuth } from "@/hooks/useAuth";
-import { PERMISSIONS } from "@/lib/permissions";
+import { PERMISSIONS, filterAllowedFileTypes } from "@/lib/permissions";
 import { useDataLookups } from "@/hooks/useDataLookups";
 import { fileUrl } from "@/lib/file-url";
 import { FileViewer } from "@/components/shared/FileViewer";
@@ -23,7 +23,7 @@ interface EditingFile {
 }
 
 export function DocumentsTab({ member }: DocumentsTabProps) {
-  const { hasPermission } = useAuth();
+  const { hasPermission, rbac } = useAuth();
   const memberId = member.id;
 
   // ── upload state ────────────────────────────────────────────────────────────
@@ -49,7 +49,10 @@ export function DocumentsTab({ member }: DocumentsTabProps) {
   const { mutateAsync: deleteFile } = useDeleteMemberFile();
   const { data: lookups = [] } = useDataLookups();
 
-  const fileCategoryOptions = lookups.filter((l) => l.type === "Document Type");
+  const fileCategoryOptions = filterAllowedFileTypes(
+    lookups.filter((l) => l.type === "Document Type"),
+    rbac
+  );
 
   const canAdd    = hasPermission(PERMISSIONS.FILE_UPLOAD);
   const canEdit   = hasPermission(PERMISSIONS.FILE_UPDATE);
