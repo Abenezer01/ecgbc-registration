@@ -5,12 +5,12 @@
 --                                  staff passwords & profile fields, staff-fellowship links
 --   Migrated / derived           : report requests & FeeRule-priced reporting fees
 --                                  (via migrate-old-reports-to-requests.ts --apply)
---   Kept from the VPS            : staff roles & active/inactive state, new lookups,
+--   Kept from the VPS            : staff roles & active/inactive state, name reservations,
+--                                  registration applications, closure requests, new lookups,
 --                                  permissions, role-permission links, payment methods,
 --                                  fee rules, api keys, migrations history
---   Removed (VPS test data)      : activity, action states, name reservations, registration
---                                  requests, church users, contact persons, lineage,
---                                  closures, transfers, reporting fees, prior report requests
+--   Removed (VPS test data)      : activity, action states, church users, contact persons,
+--                                  lineage, transfers, reporting fees, prior report requests
 --
 -- Everything runs in one transaction: if any statement fails, the mysql client stops
 -- and nothing is committed.
@@ -24,12 +24,9 @@ START TRANSACTION;
 -- ---------------------------------------------------------------------------
 DELETE FROM activity;
 DELETE FROM actionstate;
-DELETE FROM namereservation;
-DELETE FROM registrationrequest;
 DELETE FROM churchuser;
 DELETE FROM contactperson;
 DELETE FROM memberlineage;
-DELETE FROM memberclosurerequest;
 DELETE FROM membertransfer;
 DELETE FROM reportingfee;
 DELETE FROM reportrequest;
@@ -39,7 +36,7 @@ DELETE FROM reportrequest;
 -- ---------------------------------------------------------------------------
 DELETE FROM stafffellowship;
 DELETE FROM boardmember;
-DELETE FROM file;
+DELETE FROM file WHERE registrationRequestId IS NULL;
 DELETE FROM report;
 DELETE FROM member;
 DELETE FROM councilfellowship;
