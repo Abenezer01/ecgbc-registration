@@ -66,7 +66,12 @@ jobs:
             NEXT_PUBLIC_API_URL="${{ secrets.NEXT_PUBLIC_API_URL }}"
             EOF
             
-            # Start up the containers via Docker Compose
-            # (Assuming you run from the apps/backend directory or root depending on your setup)
+            # Pre-deploy safety backup (runs if ecgbc-db is already up)
             cd apps/backend
+            if [ -f scripts/backup/vps-backup-db.sh ] && docker ps --format '{{.Names}}' | grep -qx 'ecgbc-db'; then
+              echo "Running pre-deploy database backup..."
+              bash scripts/backup/vps-backup-db.sh --type PRE_DEPLOY || echo "Warning: pre-deploy backup failed, continuing..."
+            fi
+
+            # Start up the containers via Docker Compose
             docker compose up -d --build

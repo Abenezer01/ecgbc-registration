@@ -49,6 +49,7 @@
     "script:migrate-reports:apply": "tsx ./src/scripts/migrate-old-reports-to-requests.ts --apply",
     "script:sync-fees-to-rules": "tsx ./src/scripts/sync-fees-to-rules.ts",
     "script:sync-fees-to-rules:apply": "tsx ./src/scripts/sync-fees-to-rules.ts --apply",
+    "backup:now": "tsx ./src/scripts/backup-now.ts",
     "seed:insa": "tsx ./src/scripts/seed-insa-test-accounts.ts"
   },
   "prisma": {

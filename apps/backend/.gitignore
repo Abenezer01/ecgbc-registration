@@ -1,4 +1,5 @@
 .env
+.env.local-mirror
 
 node_modules/
 
@@ -9,5 +10,7 @@ public/files/report/r*
 public/files/file/*
 !public/files/file/.gitkeep
 .git_old
-# Upload script logs
+# Upload & sync script logs and backups
 scripts/upload-logs/
+scripts/sync-logs/
+backups/

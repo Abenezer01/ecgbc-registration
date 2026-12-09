@@ -1,0 +1,95 @@
+name: ecgbc-local-standby
+
+services:
+  db:
+    image: mysql:8.0
+    container_name: ecgbc-local-db
+    restart: unless-stopped
+    command: >
+      --default-authentication-plugin=mysql_native_password
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_unicode_ci
+      --lower_case_table_names=1
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${DB_NAME}
+      MYSQL_USER: ${DB_USER}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "${LOCAL_DB_PORT:-3308}:3306"
+    volumes:
+      - mysql_local_data:/var/lib/mysql
+      - ./mysql/my.cnf:/etc/mysql/conf.d/my.cnf:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${DB_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ecgbc-local-api
+    ports:
+      - "${LOCAL_API_PORT:-8080}:8080"
+    environment:
+      NODE_ENV: production
+      PORT: 8080
+      INSTANCE_ROLE: standby
+      BACKUP_DIR: /usr/src/app/backups
+      PUBLIC_DIR: /usr/src/app/public
+      DATABASE_URL: mysql://${DB_USER}:${DB_PASSWORD}@db:3306/${DB_NAME}
+      SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL}
+      SUPER_ADMIN_PASSWORD: ${SUPER_ADMIN_PASSWORD}
+      JWT_ACCESS_SECRET_KEY: ${JWT_ACCESS_SECRET_KEY}
+      JWT_REFRESH_SECRET_KEY: ${JWT_REFRESH_SECRET_KEY}
+      JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN}
+      JWT_REFRESH_EXPIRES_IN: ${JWT_REFRESH_EXPIRES_IN}
+      PAYMENT_VERIFY_API_KEY: ${PAYMENT_VERIFY_API_KEY:-}
+      ALLOWED_ORIGINS: ${LOCAL_ALLOWED_ORIGINS:-http://localhost:3003,http://localhost:3002,http://127.0.0.1:3003,http://127.0.0.1:3002}
+    volumes:
+      - ${LOCAL_PUBLIC_PATH:-./public}:/usr/src/app/public
+      - ${LOCAL_BACKUPS_PATH:-./backups}:/usr/src/app/backups
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  admin-portal:
+    build:
+      context: ../../apps/admin-portal
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${LOCAL_NEXT_PUBLIC_API_URL:-http://localhost:8080/api/v1}
+        NEXT_PUBLIC_INSTANCE_ROLE: standby
+    image: ecgbc-local-admin
+    container_name: ecgbc-local-admin
+    ports:
+      - "${LOCAL_ADMIN_PORT:-3003}:3003"
+    environment:
+      NEXT_PUBLIC_API_URL: ${LOCAL_NEXT_PUBLIC_API_URL:-http://localhost:8080/api/v1}
+      NEXT_PUBLIC_INSTANCE_ROLE: standby
+    depends_on:
+      - app
+    restart: unless-stopped
+
+  church-portal:
+    build:
+      context: ../../apps/church-portal
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${LOCAL_NEXT_PUBLIC_API_URL:-http://localhost:8080/api/v1}
+    image: ecgbc-local-church
+    container_name: ecgbc-local-church
+    ports:
+      - "${LOCAL_CHURCH_PORT:-3002}:3002"
+    environment:
+      NEXT_PUBLIC_API_URL: ${LOCAL_NEXT_PUBLIC_API_URL:-http://localhost:8080/api/v1}
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  mysql_local_data:

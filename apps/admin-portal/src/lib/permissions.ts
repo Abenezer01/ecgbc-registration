@@ -116,6 +116,15 @@ export const PERMISSIONS = {
 
   // System Audit Logs
   LOG_VIEW: "audit_log.view",
+
+  // Backups & Local Sync
+  BACKUP_VIEW: "backup.view",
+  BACKUP_CREATE: "backup.create",
+  BACKUP_DOWNLOAD: "backup.download",
+  BACKUP_DELETE: "backup.delete",
+  BACKUP_MANAGE: "backup.manage",
+  SYNC_VIEW: "sync.view",
+  SYNC_TRIGGER: "sync.trigger",
 } as const;
 
 export const RISK_META: Record<

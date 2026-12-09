@@ -18,6 +18,7 @@ import {
   DollarSign,
   FileText,
   ShieldAlert,
+  HardDrive,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useTheme } from "@/context/ThemeContext";
@@ -85,7 +86,8 @@ export function Sidebar() {
     );
   };
 
-  const settingsActive = pathname.startsWith("/settings");
+  const backupsActive = pathname.startsWith("/settings/backups");
+  const settingsActive = pathname.startsWith("/settings") && !backupsActive;
 
   return (
     <aside className="hidden md:flex w-60 shrink-0 flex-col border-r border-zinc-200 dark:border-zinc-800/80 bg-white dark:bg-[#09090b] h-screen">
@@ -106,11 +108,34 @@ export function Sidebar() {
         })}
 
         {/* System section */}
-        {hasAnyPermission([PERMISSIONS.ROLE_VIEW, PERMISSIONS.STAFF_VIEW, PERMISSIONS.API_KEY_VIEW]) && (
-          <div className="pt-3 mt-3 border-t border-zinc-100 dark:border-zinc-800/80">
+        {hasAnyPermission([
+          PERMISSIONS.ROLE_VIEW,
+          PERMISSIONS.STAFF_VIEW,
+          PERMISSIONS.API_KEY_VIEW,
+          PERMISSIONS.BACKUP_VIEW,
+          PERMISSIONS.SYNC_VIEW,
+        ]) && (
+          <div className="pt-3 mt-3 border-t border-zinc-100 dark:border-zinc-800/80 space-y-0.5">
             <p className="px-2 mb-2 text-[10px] font-semibold uppercase tracking-widest text-zinc-400 dark:text-zinc-600">
               System
             </p>
+          {hasAnyPermission([PERMISSIONS.BACKUP_VIEW, PERMISSIONS.SYNC_VIEW]) && (
+            <Link
+              href="/settings/backups"
+              className={cn(
+                "group flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-all duration-150",
+                backupsActive
+                  ? "bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-400"
+                  : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/50 dark:hover:text-white"
+              )}
+            >
+              <div className="flex items-center gap-2.5">
+                <HardDrive className={cn("h-4 w-4 shrink-0", backupsActive ? "text-blue-600 dark:text-blue-400" : "text-zinc-400")} />
+                Backup Hub
+              </div>
+              {backupsActive && <ChevronRight className="h-3.5 w-3.5 text-blue-400 dark:text-blue-500" />}
+            </Link>
+          )}
           <Link
             href="/settings"
             className={cn(

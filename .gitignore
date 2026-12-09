@@ -11,8 +11,13 @@ out
 # Environment files
 .env
 .env.local
+.env.local-mirror
 .env.production
 .env.*.local
+
+# Backups & Sync logs
+apps/backend/backups/
+apps/backend/scripts/sync-logs/
 
 # Editor
 .vscode

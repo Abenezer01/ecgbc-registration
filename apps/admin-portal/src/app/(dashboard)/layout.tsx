@@ -1,6 +1,7 @@
 import React from "react";
 import { Sidebar } from "../../components/layout/Sidebar";
 import { Topbar } from "../../components/layout/Topbar";
+import { StandbyBanner } from "../../components/layout/StandbyBanner";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -12,6 +13,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <div className="flex flex-1 flex-col overflow-hidden">
         {/* Mobile topbar */}
         <Topbar />
+
+        <StandbyBanner />
 
         <main className="flex-1 overflow-y-auto">
           <div className="mx-auto max-w-7xl p-6 md:p-8">

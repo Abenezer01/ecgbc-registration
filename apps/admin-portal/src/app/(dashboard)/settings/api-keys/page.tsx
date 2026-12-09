@@ -28,6 +28,7 @@ const AVAILABLE_SCOPES = [
   { id: "members:contact", label: "View Direct Contact Details", description: "Access church telephone, email, and contact person direct phone numbers." },
   { id: "members:finance", label: "View Financial Standing", description: "Access fee rates, reporting dues, and payment settlement states." },
   { id: "members:*", label: "Full Access (All Member Data)", description: "Grants all member permissions (directory, board, reports, and contact)." },
+  { id: "backup:sync", label: "Local Backup Sync Agent", description: "Allow a local standby server to send heartbeats, fetch latest backup metadata, and report sync results." },
 ];
 
 export default function ApiKeysPage() {

@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Sun, Moon, Monitor, Palette, Users, ShieldCheck, Key } from "lucide-react";
+import { Sun, Moon, Monitor, Palette, Users, ShieldCheck, Key, HardDrive } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/hooks/useAuth";
 import { PageHeader, Badge } from "@/components/ui";
@@ -22,6 +22,7 @@ export default function SettingsPage() {
   const canViewStaff = hasPermission(PERMISSIONS.STAFF_VIEW);
   const canViewRoles = hasPermission(PERMISSIONS.ROLE_VIEW);
   const canViewApiKeys = hasPermission(PERMISSIONS.API_KEY_VIEW);
+  const canViewBackups = hasPermission(PERMISSIONS.BACKUP_VIEW);
 
   return (
     <div className="space-y-8 max-w-3xl">
@@ -77,7 +78,7 @@ export default function SettingsPage() {
       </section>
 
       {/* ── Administration ── */}
-      {(canViewStaff || canViewRoles || canViewApiKeys) && (
+      {(canViewStaff || canViewRoles || canViewApiKeys || canViewBackups) && (
         <section>
           <div className="flex items-center gap-2 mb-4">
             <ShieldCheck className="h-4 w-4 text-zinc-400" />
@@ -147,6 +148,27 @@ export default function SettingsPage() {
                   </div>
                 </div>
                 <span className="text-zinc-300 dark:text-zinc-600 group-hover:text-amber-400 transition-colors">›</span>
+              </Link>
+            )}
+            {canViewBackups && (
+              <Link
+                href="/settings/backups"
+                className="flex items-center justify-between p-5 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors group"
+              >
+                <div className="flex items-center gap-4">
+                  <div className="h-10 w-10 rounded-xl bg-emerald-50 dark:bg-emerald-900/20 flex items-center justify-center">
+                    <HardDrive className="h-5 w-5 text-emerald-500" />
+                  </div>
+                  <div>
+                    <p className="font-medium text-zinc-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                      Backup & Local Sync Hub
+                    </p>
+                    <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                      Database snapshots, public storage health, and local standby sync controls
+                    </p>
+                  </div>
+                </div>
+                <span className="text-zinc-300 dark:text-zinc-600 group-hover:text-emerald-400 transition-colors">›</span>
               </Link>
             )}
           </div>

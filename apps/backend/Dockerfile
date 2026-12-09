@@ -37,12 +37,13 @@ FROM node:22 AS runner
 WORKDIR /usr/src/app
 
 ENV NODE_ENV=production
-# Install OpenSSL for Prisma, and chromium for Puppeteer
+# Install OpenSSL for Prisma, chromium for Puppeteer, and mysql-client for backups
 RUN apt-get update && apt-get install -y --no-install-recommends \
     openssl \
     ca-certificates \
     chromium \
     fonts-freefont-ttf \
+    default-mysql-client \
     && rm -rf /var/lib/apt/lists/*
 
 ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
@@ -54,6 +55,7 @@ RUN npm install -g tsx
 COPY --from=builder /usr/src/app/dist ./dist
 COPY --from=builder /usr/src/app/src ./src
 COPY --from=builder /usr/src/app/public ./public
+RUN mkdir -p /usr/src/app/backups
 COPY --from=dependencies /usr/src/app/node_modules ./node_modules
 
 # Now, copy prisma from the builder stage where it was copied by 'COPY . .'

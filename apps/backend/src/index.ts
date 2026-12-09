@@ -42,6 +42,7 @@ import nameReservationRouter from "./app/features/name-reservation/name-reservat
 import registrationRequestRouter from "./app/features/registration-request/registration-request.route";
 import externalApiRouter from "./app/features/external-api/external-api.route";
 import apiKeyRouter from "./app/features/api-key/api-key.route";
+import backupRouter from "./app/features/backup/backup.route";
 
 const env = cleanEnv(process.env, {
   PORT: port(),
@@ -193,6 +194,7 @@ app.use(
 app.use("/api/v1/action-states", actionStateRouter);
 app.use("/api/v1/external", externalApiRouter);
 app.use("/api/v1/api-keys", apiKeyRouter);
+app.use("/api/v1/backups", backupRouter);
 
 /**
  * 7. Non-existing URL middleware
@@ -213,6 +215,7 @@ import cron from "node-cron";
 import { runExpiringFilesNotificationJob } from "./scripts/notify-expiring-files";
 import { syncPermissionsFromRegistry } from "./app/features/permission/permission-sync.service";
 import { ensureRegistrationReceiptFileType } from "./seeders/data-lookup/seed-file-categories";
+import { reloadBackupSchedule } from "./app/features/backup/services/backup.service";
 
 const PORT = env.PORT;
 app.listen(PORT, "0.0.0.0", () => {
@@ -235,4 +238,9 @@ app.listen(PORT, "0.0.0.0", () => {
     });
   });
   consola.info("Cron scheduled: Expiring files notification job will run daily at 8:00 AM.");
+
+  // Initialize database backup schedule from BackupConfig
+  reloadBackupSchedule().catch((err) => {
+    consola.error("Failed to initialize backup schedule:", err);
+  });
 });

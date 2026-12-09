@@ -137,3 +137,13 @@ export enum ApiKeyPermission {
 export enum LogPermission {
   LOG_VIEW = "audit_log.view",
 }
+
+export enum BackupPermission {
+  BACKUP_VIEW = "backup.view",
+  BACKUP_CREATE = "backup.create",
+  BACKUP_DOWNLOAD = "backup.download",
+  BACKUP_DELETE = "backup.delete",
+  BACKUP_MANAGE = "backup.manage",
+  SYNC_VIEW = "sync.view",
+  SYNC_TRIGGER = "sync.trigger",
+}
