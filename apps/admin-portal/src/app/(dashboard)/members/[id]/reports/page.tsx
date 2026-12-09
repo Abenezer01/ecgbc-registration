@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { FileText, Plus, Eye, FileDown, User, FolderOpen, Users, ShieldAlert, DollarSign, History, GitFork } from "lucide-react";
 import { Badge, DataTable, Button, DateInput, Modal, ModalFooter, FormField, RowActions, presets, Input } from "@/components/ui";
@@ -13,7 +13,8 @@ import { fileUrl, getAttachmentFileName } from "@/lib/file-url";
 import { ReceiptFeeData } from "@/components/finance/ReceiptPreviewModal";
 import { CrvDocumentCell, ReportDocumentModals, reportToReceiptFee } from "@/components/finance/CrvDocumentCell";
 import { useMember } from "@/hooks/useMembers";
-import { useGenerateFee, useFeePreview, usePaymentMethods, useVerifyPayment } from "@/hooks/useFinance";
+import { useGenerateFee, useFeePreview, usePaymentMethods } from "@/hooks/useFinance";
+import { BankReferenceField } from "@/components/finance/BankReferenceField";
 import { GenerateFeeDialog } from "@/components/finance/GenerateFeeDialog";
 import { FeeStatusBadge } from "@/components/finance/FeeStatusBadge";
 import { Select } from "@/components/ui";
@@ -57,35 +58,6 @@ export default function ReportsPage() {
   const { mutateAsync: deleteReport } = useDeleteMemberReport();
   const { mutateAsync: generateFee, isPending: generatingFee } = useGenerateFee();
   const { data: paymentMethods = [] } = usePaymentMethods();
-  const { mutateAsync: verifyPayment } = useVerifyPayment();
-
-  // Auto-verification state
-  const [verificationStatus, setVerificationStatus] = useState<"idle" | "verifying" | "success" | "error">("idle");
-  const [verificationMsg, setVerificationMsg] = useState("");
-  const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    if (!bankReference.trim()) {
-      setVerificationStatus("idle");
-      setVerificationMsg("");
-      return;
-    }
-    setVerificationStatus("verifying");
-    setVerificationMsg("");
-    if (debounceTimer.current) clearTimeout(debounceTimer.current);
-    debounceTimer.current = setTimeout(async () => {
-      try {
-        const result = await verifyPayment({ reference: bankReference.trim() });
-        setVerificationStatus("success");
-        setVerificationMsg(`Verified — ETB ${Number(result.amount).toLocaleString()}${result.payerName ? ` · ${result.payerName}` : ""}`);
-      } catch (err: any) {
-        setVerificationStatus("error");
-        setVerificationMsg(err.response?.data?.message || "Could not verify reference. Check and try again.");
-      }
-    }, 1500);
-    return () => { if (debounceTimer.current) clearTimeout(debounceTimer.current); };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bankReference, bankSuffix]);
 
   const { data: feePreview, isLoading: feePreviewLoading } = useFeePreview(memberId, reportRequestId);
 
@@ -106,8 +78,6 @@ export default function ReportsPage() {
     setRemark("");
     setReportFile(null);
     setError(null);
-    setVerificationStatus("idle");
-    setVerificationMsg("");
   };
 
   const handleReportRequestChange = (id: string) => {
@@ -126,12 +96,9 @@ export default function ReportsPage() {
       setError("A scanned report file (PDF) is required.");
       return;
     }
-    if (!bankReference.trim()) {
+    const trimmedBankReference = bankReference.trim();
+    if (!trimmedBankReference) {
       setError("Bank Reference is required.");
-      return;
-    }
-    if (verificationStatus !== "success") {
-      setError(verificationStatus === "verifying" ? "Please wait — verifying payment..." : verificationMsg || "Payment verification failed. Please correct the bank reference.");
       return;
     }
     try {
@@ -139,7 +106,7 @@ export default function ReportsPage() {
         memberId,
         year: Number(year),
         reportRequestId,
-        bankReference: bankReference || undefined,
+        bankReference: trimmedBankReference,
         bankSuffix: bankSuffix || undefined,
         reportedAt: reportedAt || undefined,
         remark: remark || undefined,
@@ -156,19 +123,16 @@ export default function ReportsPage() {
   const handleUpdateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedReport) return;
-    if (!bankReference.trim()) {
+    const trimmedBankReference = bankReference.trim();
+    if (!trimmedBankReference) {
       setError("Bank Reference is required.");
-      return;
-    }
-    if (verificationStatus !== "success") {
-      setError(verificationStatus === "verifying" ? "Please wait — verifying payment..." : verificationMsg || "Payment verification failed. Please correct the bank reference.");
       return;
     }
     try {
       await updateReport({
         reportId: selectedReport.id,
         memberId,
-        bankReference: bankReference || undefined,
+        bankReference: trimmedBankReference,
         bankSuffix: bankSuffix || undefined,
         reportedAt: reportedAt || undefined,
         remark: remark || undefined,
@@ -513,20 +477,12 @@ export default function ReportsPage() {
                   ))}
                 </Select>
               </FormField>
-              <FormField id="bankReference" label="Bank Reference #" required>
-                <Input
-                  id="bankReference"
-                  placeholder="Bank reference code"
-                  value={bankReference}
-                  onChange={(e) => setBankReference(e.target.value)}
-                  required
-                />
-                {bankReference && (
-                  <div className={`text-xs mt-1 font-medium ${verificationStatus === 'success' ? 'text-green-600' : verificationStatus === 'error' ? 'text-red-500' : 'text-neutral-500'}`}>
-                    {verificationStatus === 'verifying' ? 'Verifying...' : verificationMsg}
-                  </div>
-                )}
-              </FormField>
+              <BankReferenceField
+                id="bankReference"
+                value={bankReference}
+                onChange={setBankReference}
+                bankSuffix={bankSuffix}
+              />
             </div>
             <div className="grid grid-cols-1 gap-4">
               <FormField id="remark" label="Remarks/Comment">
@@ -587,20 +543,12 @@ export default function ReportsPage() {
                 ))}
               </Select>
             </FormField>
-              <FormField id="bankReference-edit" label="Bank Reference #" required>
-                <Input
-                  id="bankReference-edit"
-                  placeholder="Bank reference code"
-                  value={bankReference}
-                  onChange={(e) => setBankReference(e.target.value)}
-                  required
-                />
-                {bankReference && (
-                  <div className={`text-xs mt-1 font-medium ${verificationStatus === 'success' ? 'text-green-600' : verificationStatus === 'error' ? 'text-red-500' : 'text-neutral-500'}`}>
-                    {verificationStatus === 'verifying' ? 'Verifying...' : verificationMsg}
-                  </div>
-                )}
-              </FormField>
+              <BankReferenceField
+                id="bankReference-edit"
+                value={bankReference}
+                onChange={setBankReference}
+                bankSuffix={bankSuffix}
+              />
           </div>
           <div className="grid grid-cols-1 gap-4">
             <FormField id="remark-edit" label="Remarks/Comment">

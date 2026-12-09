@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState } from "react";
 import { FileText, Plus, Eye, FileDown } from "lucide-react";
 import { Badge, DataTable, Button, DateInput, Modal, ModalFooter, FormField, Input, RowActions, presets, Select } from "@/components/ui";
 import { useMemberReports, useCreateMemberReport, useUpdateMemberReport, useDeleteMemberReport } from "@/hooks/useMemberReports";
-import { usePaymentMethods, useVerifyPayment } from "@/hooks/useFinance";
+import { usePaymentMethods } from "@/hooks/useFinance";
+import { BankReferenceField } from "@/components/finance/BankReferenceField";
 import { useAuth } from "@/hooks/useAuth";
 import { PERMISSIONS } from "@/lib/permissions";
 import { fileUrl, getAttachmentFileName } from "@/lib/file-url";
@@ -43,35 +44,6 @@ export function ReportsTab({ member }: ReportsTabProps) {
   const { mutateAsync: updateReport, isPending: updating } = useUpdateMemberReport();
   const { mutateAsync: deleteReport } = useDeleteMemberReport();
   const { data: paymentMethods = [] } = usePaymentMethods();
-  const { mutateAsync: verifyPayment } = useVerifyPayment();
-
-  // Auto-verification state
-  const [verificationStatus, setVerificationStatus] = useState<"idle" | "verifying" | "success" | "error">("idle");
-  const [verificationMsg, setVerificationMsg] = useState("");
-  const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    if (!bankReference.trim()) {
-      setVerificationStatus("idle");
-      setVerificationMsg("");
-      return;
-    }
-    setVerificationStatus("verifying");
-    setVerificationMsg("");
-    if (debounceTimer.current) clearTimeout(debounceTimer.current);
-    debounceTimer.current = setTimeout(async () => {
-      try {
-        const result = await verifyPayment({ reference: bankReference.trim() });
-        setVerificationStatus("success");
-        setVerificationMsg(`Verified — ETB ${Number(result.amount).toLocaleString()}${result.payerName ? ` · ${result.payerName}` : ""}`);
-      } catch (err: any) {
-        setVerificationStatus("error");
-        setVerificationMsg(err.response?.data?.message || "Could not verify reference. Check and try again.");
-      }
-    }, 1500);
-    return () => { if (debounceTimer.current) clearTimeout(debounceTimer.current); };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bankReference, bankSuffix]);
 
   const canAdd = hasPermission(PERMISSIONS.REPORT_CREATE);
   const canEdit = hasPermission(PERMISSIONS.REPORT_UPDATE);
@@ -85,8 +57,6 @@ export function ReportsTab({ member }: ReportsTabProps) {
     setRemark("");
     setReportFile(null);
     setError(null);
-    setVerificationStatus("idle");
-    setVerificationMsg("");
   };
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
@@ -95,19 +65,16 @@ export function ReportsTab({ member }: ReportsTabProps) {
       setError("Please specify the report year.");
       return;
     }
-    if (!bankReference.trim()) {
+    const trimmedBankReference = bankReference.trim();
+    if (!trimmedBankReference) {
       setError("Bank Reference is required.");
-      return;
-    }
-    if (verificationStatus !== "success") {
-      setError(verificationStatus === "verifying" ? "Please wait — verifying payment..." : verificationMsg || "Payment verification failed. Please correct the bank reference.");
       return;
     }
     try {
       await createReport({
         memberId,
         year: Number(year),
-        bankReference: bankReference || undefined,
+        bankReference: trimmedBankReference,
         bankSuffix: bankSuffix || undefined,
         reportedAt: reportedAt || undefined,
         remark: remark || undefined,
@@ -124,19 +91,16 @@ export function ReportsTab({ member }: ReportsTabProps) {
   const handleUpdateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedReport) return;
-    if (!bankReference.trim()) {
+    const trimmedBankReference = bankReference.trim();
+    if (!trimmedBankReference) {
       setError("Bank Reference is required.");
-      return;
-    }
-    if (verificationStatus !== "success") {
-      setError(verificationStatus === "verifying" ? "Please wait — verifying payment..." : verificationMsg || "Payment verification failed. Please correct the bank reference.");
       return;
     }
     try {
       await updateReport({
         reportId: selectedReport.id,
         memberId,
-        bankReference: bankReference || undefined,
+        bankReference: trimmedBankReference,
         bankSuffix: bankSuffix || undefined,
         reportedAt: reportedAt || undefined,
         remark: remark || undefined,
@@ -360,20 +324,12 @@ export function ReportsTab({ member }: ReportsTabProps) {
                 ))}
               </Select>
             </FormField>
-            <FormField id="bankReference" label="Bank Reference #" required>
-              <Input
-                id="bankReference"
-                placeholder="Bank reference code"
-                value={bankReference}
-                onChange={(e) => setBankReference(e.target.value)}
-                required
-              />
-              {bankReference && (
-                <div className={`text-xs mt-1 font-medium ${verificationStatus === 'success' ? 'text-green-600' : verificationStatus === 'error' ? 'text-red-500' : 'text-neutral-500'}`}>
-                  {verificationStatus === 'verifying' ? 'Verifying...' : verificationMsg}
-                </div>
-              )}
-            </FormField>
+            <BankReferenceField
+              id="bankReference"
+              value={bankReference}
+              onChange={setBankReference}
+              bankSuffix={bankSuffix}
+            />
           </div>
           <div className="grid grid-cols-1 gap-4">
             <FormField id="remark" label="Remarks/Comment">
@@ -433,20 +389,12 @@ export function ReportsTab({ member }: ReportsTabProps) {
                 ))}
               </Select>
             </FormField>
-            <FormField id="bankReference-edit" label="Bank Reference #" required>
-              <Input
-                id="bankReference-edit"
-                placeholder="Bank reference code"
-                value={bankReference}
-                onChange={(e) => setBankReference(e.target.value)}
-                required
-              />
-              {bankReference && (
-                <div className={`text-xs mt-1 font-medium ${verificationStatus === 'success' ? 'text-green-600' : verificationStatus === 'error' ? 'text-red-500' : 'text-neutral-500'}`}>
-                  {verificationStatus === 'verifying' ? 'Verifying...' : verificationMsg}
-                </div>
-              )}
-            </FormField>
+            <BankReferenceField
+              id="bankReference-edit"
+              value={bankReference}
+              onChange={setBankReference}
+              bankSuffix={bankSuffix}
+            />
           </div>
           <div className="grid grid-cols-1 gap-4">
             <FormField id="remark-edit" label="Remarks/Comment">

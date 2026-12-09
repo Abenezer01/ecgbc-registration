@@ -18,7 +18,6 @@ import {
 import { sendSuccessResponse, sendSuccessResponseWithMessage, sendPaginatedResponse } from "../../../shared/helpers/response.helper";
 import { resolveFeeAndCreate } from "../../finance/services/fee-resolver.service";
 import { logActivity, ActivityAction, ActivityEntity } from "../../../shared/services/activity.service";
-import { validateBankReference } from "../../finance/services/verification.service";
 import fs from 'fs';
 import path from 'path';
 
@@ -307,8 +306,10 @@ export const createMemberReport = catchAsync(
       return next(new AppError('A scanned report file is required.', 400));
     }
 
-    if (bankReference) {
-      await validateBankReference(bankReference, existingReport?.id, bankSuffix);
+    const trimmedBankReference =
+      typeof bankReference === "string" ? bankReference.trim() : "";
+    if (!trimmedBankReference) {
+      return next(new AppError('Bank Reference is required.', 400));
     }
 
     const reportData = {
@@ -318,7 +319,7 @@ export const createMemberReport = catchAsync(
       memberId: member,
       councilFellowshipId: memberRecord.councilFellowshipId,
       file: file || "",
-      bankReference: bankReference || "",
+      bankReference: trimmedBankReference,
       remark: remark || "",
       ...(reportRequestId && { reportRequestId }),
     };
@@ -380,13 +381,8 @@ export const createFellowshipReport = catchAsync(
       return next(new AppError(`This fellowship has already reported for year ${year}`, 400));
     }
 
-    if (bankReference) {
-      try {
-        await validateBankReference(bankReference, undefined, bankSuffix);
-      } catch (err) {
-        return next(err);
-      }
-    }
+    const trimmedBankReference =
+      typeof bankReference === "string" ? bankReference.trim() : "";
 
     const report = await prisma.report.create({
       data: {
@@ -394,7 +390,7 @@ export const createFellowshipReport = catchAsync(
         statusId: reportedStatus.id,
         councilFellowshipId: fellowship,
         file: file ? file : "",
-        bankReference: bankReference ? bankReference : "",
+        bankReference: trimmedBankReference,
         remark: remark ? remark : "",
       },
       include: { status: true, member: true, councilFellowship: true },
@@ -436,12 +432,18 @@ const removeFile = req.body.report ==='remove'
       await assertAccessToFellowshipId(req, existingReportFull.councilFellowshipId);
     }
 
+    const trimmedBankReference =
+      typeof bankReference === "string" ? bankReference.trim() : undefined;
+    if (trimmedBankReference !== undefined && !trimmedBankReference) {
+      return next(new AppError('Bank Reference is required.', 400));
+    }
+
     const updatedData: any = {
       statusId: reportedStatus.id,
     };
     if (file) updatedData.file = file;
     if (remark) updatedData.remark = remark;
-    if (bankReference) updatedData.bankReference = bankReference;
+    if (trimmedBankReference) updatedData.bankReference = trimmedBankReference;
     if(reportedAt) updatedData.reportedAt = new Date(reportedAt)
       const existingReport = await prisma.report.findUnique({
         where: { id: reportId },
@@ -451,10 +453,6 @@ const removeFile = req.body.report ==='remove'
         return next(
           new AppError(`Report with ID ${reportId} does not exist`, 400)
         );
-      }
-
-      if (bankReference && bankReference !== existingReport.bankReference) {
-        await validateBankReference(bankReference, existingReport.id, bankSuffix);
       }
       if(removeFile){
         const oldFilePath = existingReport.file 
