@@ -2,10 +2,10 @@
 -- loaded into the ecgbc_staging database (run-import.sh does that). Run it against ecgbc_db.
 --
 --   Old system (source of truth) : members, fellowships, board members, files, reports,
---                                  staff profile names & staff-fellowship links
+--                                  staff passwords & profile fields, staff-fellowship links
 --   Migrated / derived           : report requests & FeeRule-priced reporting fees
 --                                  (via migrate-old-reports-to-requests.ts --apply)
---   Kept from the VPS            : staff passwords/roles/active state, new lookups,
+--   Kept from the VPS            : staff roles & active/inactive state, new lookups,
 --                                  permissions, role-permission links, payment methods,
 --                                  fee rules, api keys, migrations history
 --   Removed (VPS test data)      : activity, action states, name reservations, registration
@@ -87,8 +87,8 @@ SELECT
    `id`, `year`, `reportedAt`, NULLIF(`crv`, ''), `file`, `remark`, `statusId`, `memberId`, `councilFellowshipId`, `created_at`, `updated_at`
 FROM ecgbc_staging.report;
 
--- Upsert staff: insert any new accounts from the old dump, while preserving VPS
--- rotated passwords, roles, active/inactive state, and reset tokens for existing staff.
+-- Upsert staff: copy passwords and profile fields from the old dump while keeping
+-- remote-defined roles (roleId) and active/inactive state (stateId) on the VPS.
 INSERT INTO staff
   (`id`, `email`, `fullName`, `firstName`, `lastName`, `phoneNumber`, `password`, `avatar`, `passwordResetToken`, `passwordResetExpiresIn`, `roleId`, `stateId`, `created_at`, `updated_at`)
 SELECT * FROM (
@@ -96,6 +96,9 @@ SELECT * FROM (
   FROM ecgbc_staging.staff
 ) AS s
 ON DUPLICATE KEY UPDATE
+  `password` = s.`password`,
+  `passwordResetToken` = s.`passwordResetToken`,
+  `passwordResetExpiresIn` = s.`passwordResetExpiresIn`,
   `fullName` = s.`fullName`,
   `firstName` = s.`firstName`,
   `lastName` = s.`lastName`,
