@@ -1,5 +1,7 @@
 "use client";
 
+import { BrandLogo } from "./BrandLogo";
+
 import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -48,6 +50,7 @@ export function Topbar() {
           >
             <Menu className="h-5 w-5" />
           </button>
+          <BrandLogo showText={false} size="sm" />
           <span className="text-sm font-semibold text-zinc-900 dark:text-white">
             {current?.name ?? "ECGBC"}
           </span>
@@ -89,10 +92,7 @@ export function Topbar() {
             >
               {/* Header */}
               <div className="flex h-14 items-center justify-between px-5 border-b border-zinc-200 dark:border-zinc-800">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-600 text-white font-bold text-sm">E</div>
-                  <span className="font-semibold text-sm text-zinc-900 dark:text-white">ECGBC Admin</span>
-                </div>
+                <BrandLogo onNavigate={() => setOpen(false)} />
                 <button onClick={() => setOpen(false)} className="rounded-md p-1 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200">
                   <X className="h-5 w-5" />
                 </button>

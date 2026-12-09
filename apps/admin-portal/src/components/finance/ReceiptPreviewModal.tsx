@@ -68,6 +68,10 @@ function buildReceiptHtml(fee: ReceiptFeeData): string {
   const memberLocation = [fee.member?.city, fee.member?.region?.description]
     .filter(Boolean)
     .join(", ");
+  const logoSrc =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/images/logo.png`
+      : "https://res.cloudinary.com/duijvdn0m/image/upload/v1766689161/logo_wzaui5.png";
 
   return `<!DOCTYPE html>
 <html>
@@ -85,9 +89,13 @@ function buildReceiptHtml(fee: ReceiptFeeData): string {
     <div class="receipt-shell" style="padding: 32px; max-width: 800px; margin: 0 auto; background: #ffffff;">
       <div style="border-bottom: 2px solid #e4e4e7; padding-bottom: 24px; margin-bottom: 28px;">
         <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap;">
-          <div>
-            <p style="color: #059669; font-size: 12px; font-weight: 700; margin: 0 0 6px 0; text-transform: uppercase; letter-spacing: 0.8px;">Official Financial Voucher</p>
-            <h1 style="color: #18181b; font-size: 26px; font-weight: 700; margin: 0; letter-spacing: -0.5px;">CASH RECEIPT VOUCHER (CRV)</h1>
+          <div style="display: flex; align-items: center; gap: 14px;">
+            <img src="${escapeHtml(logoSrc)}" alt="ECGBC Logo" style="width: 52px; height: 52px; object-fit: contain; border-radius: 10px; border: 1px solid #e4e4e7; padding: 3px; background: #ffffff;" />
+            <div>
+              <p style="color: #059669; font-size: 12px; font-weight: 700; margin: 0 0 4px 0; text-transform: uppercase; letter-spacing: 0.8px;">Official Financial Voucher</p>
+              <h1 style="color: #18181b; font-size: 26px; font-weight: 700; margin: 0; letter-spacing: -0.5px;">CASH RECEIPT VOUCHER (CRV)</h1>
+              <p style="color: #52525b; font-size: 12px; margin: 4px 0 0 0; font-weight: 500;">Ethiopian Council of Gospel Believers&apos; Churches (ECGBC)</p>
+            </div>
           </div>
           ${
             crvNumber

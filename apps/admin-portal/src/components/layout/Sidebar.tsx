@@ -24,6 +24,7 @@ import { useTheme } from "@/context/ThemeContext";
 import { Avatar } from "@/components/ui";
 import { PERMISSIONS } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
+import { BrandLogo } from "./BrandLogo";
 
 interface NavItem {
   name: string;
@@ -90,13 +91,8 @@ export function Sidebar() {
     <aside className="hidden md:flex w-60 shrink-0 flex-col border-r border-zinc-200 dark:border-zinc-800/80 bg-white dark:bg-[#09090b] h-screen">
 
       {/* Brand */}
-      <div className="flex h-14 items-center gap-2.5 px-5 border-b border-zinc-200 dark:border-zinc-800/80">
-        <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-600 text-white font-bold text-sm shadow-sm shadow-blue-500/30">
-          E
-        </div>
-        <span className="font-semibold text-sm tracking-tight text-zinc-900 dark:text-white">
-          ECGBC Admin
-        </span>
+      <div className="flex h-14 items-center px-5 border-b border-zinc-200 dark:border-zinc-800/80">
+        <BrandLogo />
       </div>
 
       {/* Navigation */}
