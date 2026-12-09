@@ -69,8 +69,8 @@ export function buildReportScopeClauses(
     if (requestedFellowshipId && requestedFellowshipId !== "all") {
       clauses.push({
         OR: [
-          { councilFellowshipId: requestedFellowshipId },
           { member: { councilFellowshipId: requestedFellowshipId } },
+          { memberId: null, councilFellowshipId: requestedFellowshipId },
         ],
       });
     }
@@ -89,15 +89,15 @@ export function buildReportScopeClauses(
     }
     clauses.push({
       OR: [
-        { councilFellowshipId: requestedFellowshipId },
         { member: { councilFellowshipId: requestedFellowshipId } },
+        { memberId: null, councilFellowshipId: requestedFellowshipId },
       ],
     });
   } else {
     clauses.push({
       OR: [
-        { councilFellowshipId: { in: ctx.allowedFellowshipIds } },
         { member: { councilFellowshipId: { in: ctx.allowedFellowshipIds } } },
+        { memberId: null, councilFellowshipId: { in: ctx.allowedFellowshipIds } },
       ],
     });
   }
@@ -140,7 +140,7 @@ export function buildReportingFeeScopeWhere(
   return {
     OR: [
       { member: { councilFellowshipId: { in: ctx.allowedFellowshipIds } } },
-      { report: { councilFellowshipId: { in: ctx.allowedFellowshipIds } } },
+      { report: { memberId: null, councilFellowshipId: { in: ctx.allowedFellowshipIds } } },
     ],
   };
 }
