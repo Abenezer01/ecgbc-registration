@@ -7,6 +7,7 @@ const FILE_CATEGORIES = [
   { description: "Minutes", note: "ቃለ ጉባኤ", value: "MINUTES", index: 4, isRequired: false },
   { description: "ID", note: "መታወቂያ", value: "ID", index: 5, isRequired: false },
   { description: "Others", note: "ሌሎች", value: "OTHERS", index: 6, isRequired: false },
+  { description: "Registration Receipt", note: "የምዝገባ ደረሰኝ", value: "REGISTRATION_RECEIPT", index: 7, isRequired: true },
 ];
 
 export const seedFileCategories = async (): Promise<void> => {
@@ -40,4 +41,29 @@ export const seedFileCategories = async (): Promise<void> => {
     )
   );
   console.log(`Seeded ${FILE_CATEGORIES.length} file categories (Document Types).`);
+};
+
+/**
+ * Idempotently ensures the Registration Receipt document type exists and is marked required
+ * on startup without deleting any custom Document Type lookups created via the UI.
+ */
+export const ensureRegistrationReceiptFileType = async (): Promise<void> => {
+  await prisma.dataLookup.upsert({
+    where: { value: "REGISTRATION_RECEIPT" },
+    update: {
+      isRequired: true,
+      type: "Document Type",
+      category: "FILE_TYPE",
+    },
+    create: {
+      type: "Document Type",
+      description: "Registration Receipt",
+      value: "REGISTRATION_RECEIPT",
+      category: "FILE_TYPE",
+      index: 7,
+      isDefault: false,
+      note: "የምዝገባ ደረሰኝ",
+      isRequired: true,
+    },
+  });
 };

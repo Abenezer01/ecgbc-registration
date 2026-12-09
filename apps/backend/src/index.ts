@@ -212,6 +212,7 @@ app.use(errorController);
 import cron from "node-cron";
 import { runExpiringFilesNotificationJob } from "./scripts/notify-expiring-files";
 import { syncPermissionsFromRegistry } from "./app/features/permission/permission-sync.service";
+import { ensureRegistrationReceiptFileType } from "./seeders/data-lookup/seed-file-categories";
 
 const PORT = env.PORT;
 app.listen(PORT, "0.0.0.0", () => {
@@ -220,6 +221,10 @@ app.listen(PORT, "0.0.0.0", () => {
   // Sync canonical granular permissions and migrate any legacy role permissions on startup
   syncPermissionsFromRegistry().catch((err) => {
     consola.error("Startup permission sync failed:", err);
+  });
+
+  ensureRegistrationReceiptFileType().catch((err) => {
+    consola.error("Failed to ensure Registration Receipt file type:", err);
   });
 
   // Expiring files notification job runs daily at 8:00 AM
