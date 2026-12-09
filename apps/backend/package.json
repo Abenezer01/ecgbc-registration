@@ -47,6 +47,8 @@
     "script:rbac-smoke": "tsx ./src/scripts/rbac-smoke.ts",
     "script:migrate-reports": "tsx ./src/scripts/migrate-old-reports-to-requests.ts",
     "script:migrate-reports:apply": "tsx ./src/scripts/migrate-old-reports-to-requests.ts --apply",
+    "script:sync-fees-to-rules": "tsx ./src/scripts/sync-fees-to-rules.ts",
+    "script:sync-fees-to-rules:apply": "tsx ./src/scripts/sync-fees-to-rules.ts --apply",
     "seed:insa": "tsx ./src/scripts/seed-insa-test-accounts.ts"
   },
   "prisma": {
