@@ -5,6 +5,11 @@ import AppError from "../../../shared/errors/app.error";
 import { sendSuccessResponse, sendPaginatedResponse } from "../../../shared/helpers/response.helper";
 import { calculateExpectedFeeForMember } from "../../finance/services/fee-resolver.service";
 import { submittedReportStatusWhere } from "../enums/report-status.enum";
+import {
+  buildMemberFellowshipWhere,
+  buildReportScopeClauses,
+  resolveReportRbacContext,
+} from "../utils/report-rbac.util";
 
 /**
  * Get all Report Requests
@@ -15,6 +20,13 @@ export const getReportRequests = catchAsync(
     const limit = Number(req.query._limit) || 20;
     const skip = (page - 1) * limit;
 
+    const rbacCtx = await resolveReportRbacContext(req);
+    const reportScopeClauses = buildReportScopeClauses(rbacCtx);
+    const scopedSubmittedReportsWhere =
+      reportScopeClauses.length > 0
+        ? { AND: [submittedReportStatusWhere, ...reportScopeClauses] }
+        : submittedReportStatusWhere;
+
     const [requests, total] = await Promise.all([
       prisma.reportRequest.findMany({
         orderBy: [{ isActive: "desc" }, { year: "desc" }, { createdAt: "desc" }],
@@ -24,7 +36,7 @@ export const getReportRequests = catchAsync(
           _count: {
             select: {
               reports: {
-                where: submittedReportStatusWhere,
+                where: scopedSubmittedReportsWhere,
               },
             },
           },
@@ -49,12 +61,21 @@ export const getReportRequest = catchAsync(
       return next(new AppError("Report Request not found", 404));
     }
 
-    // Reports that are associated with this request and represent actual member submissions
+    const rbacCtx = await resolveReportRbacContext(req);
+    const reportScopeClauses = buildReportScopeClauses(rbacCtx);
+    const memberFellowshipWhere = buildMemberFellowshipWhere(rbacCtx);
+
+    // Reports that are associated with this request and represent actual member submissions within scope
     const reported = await prisma.report.findMany({
       where: {
-        reportRequestId: id,
-        memberId: { not: null },
-        ...submittedReportStatusWhere,
+        AND: [
+          {
+            reportRequestId: id,
+            memberId: { not: null },
+          },
+          submittedReportStatusWhere,
+          ...reportScopeClauses,
+        ],
       },
       include: {
         status: {
@@ -82,8 +103,11 @@ export const getReportRequest = catchAsync(
       .map((r) => (r.memberId ? r.memberId : null))
       .filter(Boolean) as string[];
 
-    // Members who have not submitted a report for this request (active members only)
-    const notReportedWhere: any = { isActive: true };
+    // Members who have not submitted a report for this request (active members within scope)
+    const notReportedWhere: any = {
+      isActive: true,
+      ...(memberFellowshipWhere || {}),
+    };
     if (reportedMemberIds.length > 0) {
       notReportedWhere.NOT = { id: { in: reportedMemberIds } };
     }

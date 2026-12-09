@@ -18,6 +18,13 @@ import {
 import { sendSuccessResponse, sendSuccessResponseWithMessage, sendPaginatedResponse } from "../../../shared/helpers/response.helper";
 import { resolveFeeAndCreate } from "../../finance/services/fee-resolver.service";
 import { logActivity, ActivityAction, ActivityEntity } from "../../../shared/services/activity.service";
+import {
+  assertFellowshipRbacAccess,
+  buildFellowshipWhere,
+  buildMemberFellowshipWhere,
+  buildReportingFeeScopeWhere,
+  resolveReportRbacContext,
+} from "../utils/report-rbac.util";
 import fs from 'fs';
 import path from 'path';
 
@@ -28,53 +35,19 @@ const upload = multerConfig(
 );
 
 // RBAC helpers
-async function getAllowedFellowshipIdsByEmail(email: string): Promise<string[]> {
-  const staff = await prisma.staff.findUnique({ where: { email }, select: { id: true } });
-  if (!staff) return [];
-  const links = await (prisma as any).staffFellowship.findMany({
-    where: { staffId: staff.id },
-    select: { fellowshipId: true },
-  });
-  return (links as Array<{ fellowshipId: string }>).map((l) => l.fellowshipId);
-}
-async function getAllowedFellowshipIdsFromReq(req: Request): Promise<string[]> {
-  const reqAny = req as any;
-  const pre = reqAny.rbac?.allowedFellowshipIds as string[] | undefined;
-  if (pre && pre.length > 0) return pre;
-  const email = reqAny.user?.email as string | undefined;
-  if (!email) return [];
-  return getAllowedFellowshipIdsByEmail(email);
-}
 async function assertAccessToMemberId(req: Request, memberId: string) {
-  const reqAny = req as any;
-  if (reqAny.isAdminRole) return;
+  const ctx = await resolveReportRbacContext(req);
+  if (ctx.isAdmin) return;
   const member = await prisma.member.findUnique({
     where: { id: memberId },
     select: { councilFellowshipId: true },
   });
   if (!member) throw new AppError(`Member with ID ${memberId} does not exist`, 400);
-  const allowedFellowshipIds = await getAllowedFellowshipIdsFromReq(req);
-  const fellowshipId = (member as any).councilFellowshipId as string | undefined;
-  if (
-    Array.isArray(allowedFellowshipIds) &&
-    allowedFellowshipIds.length > 0 &&
-    fellowshipId &&
-    !allowedFellowshipIds.includes(fellowshipId)
-  ) {
-    throw new AppError("Access denied for this fellowship", 403);
-  }
+  assertFellowshipRbacAccess(ctx, (member as any).councilFellowshipId);
 }
 async function assertAccessToFellowshipId(req: Request, fellowshipId: string) {
-  const reqAny = req as any;
-  if (reqAny.isAdminRole) return;
-  const allowedFellowshipIds = await getAllowedFellowshipIdsFromReq(req);
-  if (
-    Array.isArray(allowedFellowshipIds) &&
-    allowedFellowshipIds.length > 0 &&
-    !allowedFellowshipIds.includes(fellowshipId)
-  ) {
-    throw new AppError("Access denied for this fellowship", 403);
-  }
+  const ctx = await resolveReportRbacContext(req);
+  assertFellowshipRbacAccess(ctx, fellowshipId);
 }
 
 /**
@@ -122,9 +95,6 @@ export const getReports = catchAsync(
       }),
       prisma.report.count({
         where: whereFilters,
-        take: limit,
-        skip,
-       
       }),
     ]);
     sendPaginatedResponse(res, { reports }, { page, limit, total });
@@ -133,6 +103,11 @@ export const getReports = catchAsync(
 
 export const getReportSummary = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
+    const rbacCtx = await resolveReportRbacContext(req);
+    const memberFellowshipWhere = buildMemberFellowshipWhere(rbacCtx);
+    const fellowshipWhere = buildFellowshipWhere(rbacCtx);
+    const feeScopeWhere = buildReportingFeeScopeWhere(rbacCtx);
+
     const whereFilters = { ...(req as any).filters };
     const submittedWhere =
       Object.keys(whereFilters).length > 0
@@ -157,7 +132,7 @@ export const getReportSummary = catchAsync(
       totalMembers,
       recentSubmissions,
       memberCountsByFellowship,
-      reportCountsByFellowship,
+      submittedFellowshipReports,
       fellowships
     ] = await Promise.all([
       prisma.reportRequest.count(),
@@ -170,9 +145,17 @@ export const getReportSummary = catchAsync(
       }),
       (prisma as any).reportingFee.aggregate({
         _sum: { amount: true },
-        where: { currentActionState: { in: ["PAID", "RECONCILED"] } }
+        where: {
+          currentActionState: { in: ["PAID", "RECONCILED"] },
+          ...feeScopeWhere,
+        }
       }),
-      prisma.member.count({ where: { isActive: true } }),
+      prisma.member.count({
+        where: {
+          isActive: true,
+          ...(memberFellowshipWhere || {}),
+        },
+      }),
       prisma.report.findMany({
         where: submittedWhere,
         orderBy: { createdAt: 'desc' },
@@ -186,15 +169,33 @@ export const getReportSummary = catchAsync(
       prisma.member.groupBy({
         by: ['councilFellowshipId'],
         _count: { id: true },
-        where: { isActive: true, councilFellowshipId: { not: undefined } }
+        where: {
+          AND: [
+            { isActive: true },
+            ...(memberFellowshipWhere ? [memberFellowshipWhere] : []),
+          ],
+        }
       }),
-      prisma.report.groupBy({
-        by: ['councilFellowshipId'],
-        _count: { id: true },
-        where: { ...fellowshipReportWhere, councilFellowshipId: { not: undefined } }
+      prisma.report.findMany({
+        where: fellowshipReportWhere,
+        select: {
+          councilFellowshipId: true,
+          member: { select: { councilFellowshipId: true } },
+        },
       }),
-      prisma.councilFellowship.findMany({ select: { id: true, name: true } })
+      prisma.councilFellowship.findMany({
+        where: fellowshipWhere,
+        select: { id: true, name: true },
+      })
     ]);
+
+    const reportCountByFellowship = new Map<string, number>();
+    for (const r of submittedFellowshipReports) {
+      const fId = r.member?.councilFellowshipId ?? r.councilFellowshipId;
+      if (fId) {
+        reportCountByFellowship.set(fId, (reportCountByFellowship.get(fId) ?? 0) + 1);
+      }
+    }
 
     // Map statusIds to their values
     const statusIds = statusCounts.map((s) => s.statusId);
@@ -210,7 +211,7 @@ export const getReportSummary = catchAsync(
     // Merge fellowship data
     const submissionsByFellowship = fellowships.map(f => {
       const totalFMembers = memberCountsByFellowship.find(m => m.councilFellowshipId === f.id)?._count.id || 0;
-      const reported = reportCountsByFellowship.find(r => r.councilFellowshipId === f.id)?._count.id || 0;
+      const reported = reportCountByFellowship.get(f.id) || 0;
       return {
         fellowship: f.name,
         reported,
@@ -257,6 +258,8 @@ export const getReport = catchAsync(
       await assertAccessToMemberId(req, report.member.id);
     } else if (report.councilFellowshipId) {
       await assertAccessToFellowshipId(req, report.councilFellowshipId);
+    } else {
+      assertFellowshipRbacAccess(await resolveReportRbacContext(req), null);
     }
 
     sendSuccessResponse(res, { report });

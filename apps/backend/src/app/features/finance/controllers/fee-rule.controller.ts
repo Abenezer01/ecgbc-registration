@@ -2,6 +2,10 @@ import { Request, Response } from "express";
 import prisma from "../../../config/db.config";
 import { catchAsync } from "../../../config/error.config";
 import { isNonSubmittedReportStatus } from "../../report/enums/report-status.enum";
+import {
+  buildMemberFellowshipWhere,
+  resolveReportRbacContext,
+} from "../../report/utils/report-rbac.util";
 
 export const getFeeRules = catchAsync(async (req: Request, res: Response) => {
   const rules = await (prisma as any).feeRule.findMany({
@@ -111,10 +115,14 @@ export const generateMissingFees = catchAsync(async (req: Request, res: Response
     return res.status(404).json({ status: "fail", message: "Report request not found" });
   }
 
-  // Get all members who haven't submitted a report for this request
+  const rbacCtx = await resolveReportRbacContext(req);
+  const memberFellowshipWhere = buildMemberFellowshipWhere(rbacCtx);
+
+  // Get all members within staff fellowship scope who haven't submitted a report for this request
   const membersWithoutReport = await prisma.member.findMany({
     where: {
       isActive: true,
+      ...(memberFellowshipWhere || {}),
       reports: {
         none: { reportRequestId },
       },
