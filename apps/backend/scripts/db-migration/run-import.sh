@@ -3,7 +3,8 @@
 # Run on the VPS:   bash run-import.sh /path/to/ecgbc_db.sql
 #
 # Steps: back up live DB -> load dump into ecgbc_staging -> stop API -> import-old-system.sql
-#        -> verify -> start API. The live DB is only changed in one transaction (step 4).
+#        -> migrate legacy reports to ReportRequest & FeeRule-priced ReportingFee
+#        -> verify -> start API.
 set -euo pipefail
 
 DUMP="${1:?Usage: bash run-import.sh /path/to/ecgbc_db.sql}"
@@ -31,7 +32,7 @@ step() { echo; echo "==> $*"; }
 grep -q "CREATE TABLE \`member\`" "$DUMP" || { echo "This does not look like the ecgbc dump (no member table)."; exit 1; }
 
 # ---------------------------------------------------------------------------
-step "1/6 Backing up the live database"
+step "1/7 Backing up the live database"
 mkdir -p "$BACKUP_DIR"
 BACKUP="$BACKUP_DIR/ecgbc_db-before-import-$(date +%Y%m%d-%H%M%S).sql.gz"
 docker exec "$DB_CONTAINER" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction --routines --triggers --default-character-set=utf8mb4 "$MYSQL_DATABASE"' | gzip > "$BACKUP"
@@ -39,7 +40,7 @@ docker exec "$DB_CONTAINER" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldu
 echo "Backup: $BACKUP ($(du -h "$BACKUP" | cut -f1))"
 
 # ---------------------------------------------------------------------------
-step "2/6 Loading the dump into ecgbc_staging (live data not touched)"
+step "2/7 Loading the dump into ecgbc_staging (live data not touched)"
 db -e "DROP DATABASE IF EXISTS ecgbc_staging; CREATE DATABASE ecgbc_staging CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
 db ecgbc_staging < "$DUMP"
 db -t -e "SELECT 'member' tbl, COUNT(*) n FROM ecgbc_staging.member
@@ -59,12 +60,12 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-step "3/6 Stopping the API"
+step "3/7 Stopping the API"
 cd "$BACKEND_DIR"
 docker compose stop app
 
 # ---------------------------------------------------------------------------
-step "4/6 Importing (single transaction)"
+step "4/7 Importing (single transaction)"
 if ! db ecgbc_db < "$SCRIPT_DIR/import-old-system.sql"; then
   echo "Import failed - nothing was committed. Starting the API again on the old data."
   docker compose start app
@@ -73,7 +74,14 @@ fi
 echo "Import committed."
 
 # ---------------------------------------------------------------------------
-step "5/6 Verifying"
+step "5/7 Migrating legacy reports to ReportRequest and ReportingFee (via FeeRule)"
+if ! docker compose run --rm --no-deps --entrypoint "" app tsx src/scripts/migrate-old-reports-to-requests.ts --apply; then
+  echo "Report migration failed. You can restore the backup: $BACKUP"
+  exit 1
+fi
+
+# ---------------------------------------------------------------------------
+step "6/7 Verifying"
 db -t ecgbc_db <<'SQL'
 SELECT t.tbl, t.live, t.old_system, IF(t.live = t.old_system, 'OK', 'CHECK') result FROM (
   SELECT 'member' tbl, (SELECT COUNT(*) FROM member) live, (SELECT COUNT(*) FROM ecgbc_staging.member) old_system
@@ -140,7 +148,7 @@ done < <(db -N -r ecgbc_db -e "
 echo "  Missing: $missing"
 
 # ---------------------------------------------------------------------------
-step "6/6 Starting the API"
+step "7/7 Starting the API"
 docker compose start app
 echo
 echo "Done. Backup of the previous VPS data: $BACKUP"

@@ -2,10 +2,12 @@
 -- loaded into the ecgbc_staging database (run-import.sh does that). Run it against ecgbc_db.
 --
 --   Old system (source of truth) : members, fellowships, board members, files, reports,
---                                  staff, staff-fellowship links
---   Migrated / derived           : report requests (one closed request per legacy report year)
---   Kept from the VPS (config)   : new lookups, permissions, role-permission links,
---                                  payment methods, fee rules, migrations history
+--                                  staff profile names & staff-fellowship links
+--   Migrated / derived           : report requests & FeeRule-priced reporting fees
+--                                  (via migrate-old-reports-to-requests.ts --apply)
+--   Kept from the VPS            : staff passwords/roles/active state, new lookups,
+--                                  permissions, role-permission links, payment methods,
+--                                  fee rules, api keys, migrations history
 --   Removed (VPS test data)      : activity, action states, name reservations, registration
 --                                  requests, church users, contact persons, lineage,
 --                                  closures, transfers, reporting fees, prior report requests
@@ -41,7 +43,6 @@ DELETE FROM file;
 DELETE FROM report;
 DELETE FROM member;
 DELETE FROM councilfellowship;
-DELETE FROM staff;
 
 INSERT INTO councilfellowship
   (`id`, `name`, `certificateNo`, `certificateIssuedDate`, `description`, `isInEthiopia`, `country`, `regionId`, `city`, `subcity`, `zone`, `district`, `houseNumber`, `phoneNumber`, `poBoxNumber`, `email`, `created_at`, `updated_at`)
@@ -86,93 +87,20 @@ SELECT
    `id`, `year`, `reportedAt`, NULLIF(`crv`, ''), `file`, `remark`, `statusId`, `memberId`, `councilFellowshipId`, `created_at`, `updated_at`
 FROM ecgbc_staging.report;
 
--- Migrate legacy reports into the ReportRequest format:
--- 1) Create one closed ReportRequest (`feeMode = 'NONE'`, `isActive = 0`) per distinct legacy year.
-INSERT INTO reportrequest
-  (`id`, `title`, `description`, `year`, `dueDate`, `feeMode`, `isActive`, `created_at`, `updated_at`)
-SELECT
-  UUID(),
-  IF(years.`year` >= 2020, CONCAT(years.`year`, ' Annual Report'), CONCAT(years.`year`, ' E.C Annual Report')),
-  CONCAT('Migrated legacy annual report records for ', years.`year`, '.'),
-  years.`year`,
-  IF(
-    years.`year` BETWEEN 2020 AND 2100,
-    STR_TO_DATE(CONCAT(years.`year`, '-12-31 23:59:59'), '%Y-%m-%d %H:%i:%s'),
-    IF(
-      years.`year` BETWEEN 1900 AND 2019,
-      STR_TO_DATE(CONCAT(years.`year` + 8, '-09-10 23:59:59'), '%Y-%m-%d %H:%i:%s'),
-      NOW(3)
-    )
-  ),
-  'NONE',
-  0,
-  NOW(3),
-  NOW(3)
-FROM (
-  SELECT DISTINCT `year`
-  FROM report
-  ORDER BY `year` ASC
-) AS years;
-
--- 2) Remove empty `not_reported` / `pending` placeholder rows (non-reporting is represented
---    by the absence of a submitted report in the ReportRequest format, and retaining empty
---    rows would conflict with @@unique([memberId, year]) and ReportRequest compliance counts).
-DELETE r
-FROM report r
-JOIN datalookup d ON d.id = r.statusId
-WHERE LOWER(d.value) IN ('not_reported', 'pending')
-  AND NULLIF(TRIM(COALESCE(r.file, '')), '') IS NULL
-  AND NULLIF(TRIM(COALESCE(r.bankReference, '')), '') IS NULL
-  AND NULLIF(TRIM(COALESCE(r.crv, '')), '') IS NULL
-  AND NULLIF(TRIM(COALESCE(r.remark, '')), '') IS NULL;
-
--- 3) Link remaining historical reports to their corresponding year's ReportRequest.
-UPDATE report r
-JOIN reportrequest rr ON rr.`year` = r.`year`
-SET r.`reportRequestId` = rr.`id`
-WHERE r.`reportRequestId` IS NULL;
-
--- 4) Create PAID ReportingFee rows for legacy paid member reports (those with bankReference or crv)
---    so historical paid reports appear in Finance (/finance and /finance/fees).
-INSERT INTO reportingfee
-  (`id`, `reportId`, `memberId`, `amount`, `paidAmount`, `baseAmount`, `currency`, `currentActionState`, `isLate`, `isOverridden`, `crv`, `note`, `paidAt`, `created_at`, `updated_at`)
-SELECT
-  UUID(),
-  r.`id`,
-  r.`memberId`,
-  COALESCE(cfr.`amount`, 0.00),
-  COALESCE(CAST(cfr.`amount` AS DOUBLE), 0),
-  COALESCE(cfr.`amount`, 0.00),
-  COALESCE(cfr.`currency`, 'ETB'),
-  'PAID',
-  0,
-  0,
-  COALESCE(
-    NULLIF(TRIM(r.`crv`), ''),
-    IF(UPPER(COALESCE(r.`bankReference`, '')) LIKE '%CRV%', TRIM(r.`bankReference`), NULL)
-  ),
-  'Migrated from legacy paid report',
-  COALESCE(r.`reportedAt`, r.`created_at`, NOW(3)),
-  NOW(3),
-  NOW(3)
-FROM report r
-JOIN member m ON m.`id` = r.`memberId`
-JOIN datalookup d ON d.`id` = r.`statusId`
-LEFT JOIN categoryfeerate cfr ON cfr.`categoryId` = COALESCE(m.`memberCategoryId`, m.`typeId`)
-LEFT JOIN reportingfee rf ON rf.`reportId` = r.`id`
-WHERE r.`memberId` IS NOT NULL
-  AND rf.`id` IS NULL
-  AND LOWER(d.`value`) NOT IN ('not_reported', 'pending')
-  AND (
-    NULLIF(TRIM(COALESCE(r.`bankReference`, '')), '') IS NOT NULL
-    OR NULLIF(TRIM(COALESCE(r.`crv`, '')), '') IS NOT NULL
-  );
-
+-- Upsert staff: insert any new accounts from the old dump, while preserving VPS
+-- rotated passwords, roles, active/inactive state, and reset tokens for existing staff.
 INSERT INTO staff
   (`id`, `email`, `fullName`, `firstName`, `lastName`, `phoneNumber`, `password`, `avatar`, `passwordResetToken`, `passwordResetExpiresIn`, `roleId`, `stateId`, `created_at`, `updated_at`)
-SELECT
-   `id`, `email`, `fullName`, `firstName`, `lastName`, `phoneNumber`, `password`, `avatar`, `passwordResetToken`, `passwordResetExpiresIn`, `roleId`, `stateId`, `created_at`, `updated_at`
-FROM ecgbc_staging.staff;
+SELECT * FROM (
+  SELECT `id`, `email`, `fullName`, `firstName`, `lastName`, `phoneNumber`, `password`, `avatar`, `passwordResetToken`, `passwordResetExpiresIn`, `roleId`, `stateId`, `created_at`, `updated_at`
+  FROM ecgbc_staging.staff
+) AS s
+ON DUPLICATE KEY UPDATE
+  `fullName` = s.`fullName`,
+  `firstName` = s.`firstName`,
+  `lastName` = s.`lastName`,
+  `phoneNumber` = s.`phoneNumber`,
+  `avatar` = COALESCE(NULLIF(staff.`avatar`, ''), s.`avatar`);
 
 INSERT INTO stafffellowship
   (`id`, `staffId`, `fellowshipId`)
