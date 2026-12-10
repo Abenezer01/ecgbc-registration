@@ -3,28 +3,9 @@ import * as ChurchPortalController from "./controllers/church-portal.controller"
 import * as ChurchAuthMiddleware from "../church-auth/middlewares/church-auth.middleware";
 import { getEnabledPaymentMethods } from "../finance/controllers/payment-method.controller";
 import { verifyPayment } from "../finance/controllers/finance.controller";
-import {
-  DESTINANTIONS,
-  FILTERS,
-  multerConfig,
-  RESOURCES,
-} from "../../config/multer.config";
+import { createReportUploadMiddleware } from "../../config/multer.config";
 
-const uploadReport = multerConfig(
-  RESOURCES.REPORT,
-  DESTINANTIONS.FILE.REPORT,
-  FILTERS.REPORT
-);
-
-const uploadReportMiddleware = {
-  pre: uploadReport.single("report"),
-  post: (req: any, _: any, next: any) => {
-    if (req.file) {
-      req.body.file = req.file.filename;
-    }
-    next();
-  },
-};
+const uploadReportMiddleware = createReportUploadMiddleware();
 
 const router = express.Router();
 
@@ -97,6 +78,8 @@ router.post(
 router.patch(
   "/reports/:id/payment",
   ChurchAuthMiddleware.verifyChurchUser,
+  uploadReportMiddleware.pre,
+  uploadReportMiddleware.post,
   ChurchPortalController.submitReportPayment
 );
 

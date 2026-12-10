@@ -196,11 +196,19 @@ const REPORTING_FEE_LIST_INCLUDE = {
       type: true,
     },
   },
+  paymentMethod: {
+    select: { id: true, value: true, description: true, note: true },
+  },
   report: {
     select: {
       id: true,
       year: true,
       bankReference: true,
+      bankReceipt: true,
+      paymentMethodId: true,
+      paymentMethod: {
+        select: { id: true, value: true, description: true, note: true },
+      },
       crv: true,
       file: true,
       reportedAt: true,
@@ -876,6 +884,9 @@ export const markFeePaid = catchAsync(
         currentActionState: "PAID",
         paidAt: new Date(),
         ...(note ? { note } : {}),
+        ...(!existing.paymentMethodId && existing.report?.paymentMethodId
+          ? { paymentMethodId: existing.report.paymentMethodId }
+          : {}),
       },
       include: {
         member: { select: { id: true, name: true, email: true } },

@@ -6,6 +6,14 @@ export interface Report {
   year: number;
   crv?: string;
   bankReference?: string;
+  paymentMethodId?: string | null;
+  bankReceipt?: string | null;
+  paymentMethod?: {
+    id: string;
+    value: string;
+    description: string;
+    note?: string;
+  } | null;
   remark?: string;
   file?: string;
   reportedAt: string;
@@ -72,17 +80,21 @@ export function useCreatePortalReport() {
       year,
       crv,
       bankReference,
+      paymentMethodId,
       reportedAt,
       remark,
       report,
+      receipt,
       reportRequestId,
     }: {
       year: number;
       crv?: string;
       bankReference?: string;
+      paymentMethodId?: string;
       reportedAt?: string;
       remark?: string;
       report?: File;
+      receipt?: File;
       reportRequestId?: string;
     }) => {
       const formData = new FormData();
@@ -97,8 +109,10 @@ export function useCreatePortalReport() {
 
       if (crv) formData.append("crv", crv);
       if (bankReference) formData.append("bankReference", bankReference);
+      if (paymentMethodId) formData.append("paymentMethodId", paymentMethodId);
       if (remark) formData.append("remark", remark);
       if (report) formData.append("report", report);
+      if (receipt) formData.append("receipt", receipt);
       if (reportRequestId) formData.append("reportRequestId", reportRequestId);
 
       const res = await api.post(`/church-portal/reports`, formData, {

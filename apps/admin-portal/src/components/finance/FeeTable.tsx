@@ -3,7 +3,13 @@ import { DataTable, Button } from "@/components/ui";
 import { ReportingFee } from "../../hooks/useFinance";
 import { FeeStatusBadge } from "./FeeStatusBadge";
 import { type ReceiptFeeData } from "./ReceiptPreviewModal";
-import { ReportDocumentModals, getFeeAttachmentFile, resolveReportCrv } from "./CrvDocumentCell";
+import {
+  ReportDocumentModals,
+  getFeeAttachmentFile,
+  getFeeBankReceiptFile,
+  getReportBankLabel,
+  resolveReportCrv,
+} from "./CrvDocumentCell";
 import { Send, CheckCircle, Receipt, FileText } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 import ActionStateDrawer from "@/components/action-state/ActionStateDrawer";
@@ -42,6 +48,11 @@ export function FeeTable({
     if (file) setViewerFile(file);
   };
 
+  const openBankReceipt = (fee: ReportingFee) => {
+    const receipt = getFeeBankReceiptFile(fee);
+    if (receipt) setViewerFile(receipt);
+  };
+
   const columns = [
     {
       key: "member",
@@ -68,6 +79,11 @@ export function FeeTable({
           {row.report?.bankReference && (
             <p className="text-xs text-zinc-500 mt-0.5 truncate">
               Bank Ref: {row.report.bankReference}
+            </p>
+          )}
+          {getReportBankLabel(row) && (
+            <p className="text-[11px] text-blue-600 dark:text-blue-400 font-medium mt-0.5 truncate">
+              Bank: {getReportBankLabel(row)}
             </p>
           )}
           {resolveReportCrv(row) && (
@@ -111,8 +127,9 @@ export function FeeTable({
             row.currentActionState === "RECONCILED"
         );
         const hasAttachment = Boolean(row.report?.file);
+        const hasBankReceipt = Boolean(row.report?.bankReceipt);
 
-        if (!canViewReceipt && !hasAttachment) {
+        if (!canViewReceipt && !hasAttachment && !hasBankReceipt) {
           return <span className="text-xs text-zinc-400">—</span>;
         }
 
@@ -140,6 +157,18 @@ export function FeeTable({
               >
                 <FileText className="h-3.5 w-3.5" />
                 File
+              </Button>
+            )}
+            {hasBankReceipt && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => openBankReceipt(row)}
+                className="h-7 px-2 text-xs gap-1 text-teal-700 border-teal-200 hover:bg-teal-50 dark:text-teal-400 dark:border-teal-800 dark:hover:bg-teal-950/30"
+              >
+                <Receipt className="h-3.5 w-3.5" />
+                Bank Slip
               </Button>
             )}
           </div>

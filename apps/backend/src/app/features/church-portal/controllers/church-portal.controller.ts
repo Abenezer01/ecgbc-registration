@@ -9,6 +9,11 @@ import {
   isNonSubmittedReportStatus,
   submittedReportStatusWhere,
 } from "../../report/enums/report-status.enum";
+import {
+  deleteStoredReportFile,
+  REPORT_PAYMENT_METHOD_SELECT,
+  resolvePaymentMethodId,
+} from "../../report/utils/report-payment.util";
 
 /**
  * Get church portal files (authenticated church user's member files)
@@ -72,6 +77,7 @@ export const getChurchPortalReports = catchAsync(
       },
       include: {
         status: true,
+        paymentMethod: REPORT_PAYMENT_METHOD_SELECT,
         reportRequest: {
           select: { id: true, title: true, year: true },
         },
@@ -98,8 +104,14 @@ export const createChurchPortalReport = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
     const churchUserReq = req as any;
     const churchUser = churchUserReq.churchUser;
-    const { year, bankReference, reportedAt, remark, reportRequestId } = req.body;
-    const reportFile = req.file;
+    const { year, bankReference, paymentMethodId, bankSuffix, bankReceipt, file, reportedAt, remark, reportRequestId } = req.body;
+    const files = req.files as Record<string, any[]> | undefined;
+    const reportFilename = file || files?.report?.[0]?.filename || null;
+    const receiptFilename = bankReceipt || files?.receipt?.[0]?.filename || null;
+    const resolvedPaymentMethodId = await resolvePaymentMethodId(
+      paymentMethodId,
+      bankSuffix
+    );
 
     const existingForYearOrRequest = await prisma.report.findFirst({
       where: {
@@ -144,6 +156,7 @@ export const createChurchPortalReport = catchAsync(
 
     const reportInclude = {
       status: true,
+      paymentMethod: REPORT_PAYMENT_METHOD_SELECT,
       reportingFee: {
         select: {
           id: true,
@@ -157,9 +170,11 @@ export const createChurchPortalReport = catchAsync(
     const reportPayload = {
       year: Number(year),
       bankReference: bankReference || null,
+      paymentMethodId: resolvedPaymentMethodId,
+      bankReceipt: receiptFilename,
       reportedAt: reportedAt ? new Date(reportedAt) : new Date(),
       remark: remark || null,
-      file: reportFile?.filename || null,
+      file: reportFilename,
       memberId: churchUser.memberId,
       ...(memberRecord?.councilFellowshipId && { councilFellowshipId: memberRecord.councilFellowshipId }),
       statusId: reportedStatus.id,
@@ -185,6 +200,7 @@ export const createChurchPortalReport = catchAsync(
       where: { id: report.id },
       include: {
         status: true,
+        paymentMethod: REPORT_PAYMENT_METHOD_SELECT,
         reportingFee: {
           select: {
             id: true,
@@ -327,7 +343,13 @@ export const submitReportPayment = catchAsync(
     const churchUserReq = req as any;
     const churchUser = churchUserReq.churchUser;
     const { id } = req.params;
-    const { bankReference } = req.body;
+    const { bankReference, paymentMethodId, bankSuffix, bankReceipt } = req.body;
+    const files = req.files as Record<string, any[]> | undefined;
+    const receiptFilename = bankReceipt || files?.receipt?.[0]?.filename || null;
+    const resolvedPaymentMethodId = await resolvePaymentMethodId(
+      paymentMethodId,
+      bankSuffix
+    );
 
     if (!bankReference) {
       return next(new AppError("Bank Reference number is required", 400));
@@ -354,12 +376,21 @@ export const submitReportPayment = catchAsync(
       return next(new AppError("No fee generated for this report yet", 400));
     }
 
-    // Update the report with the bankReference
+    if (receiptFilename) {
+      deleteStoredReportFile(report.bankReceipt);
+    }
+
+    // Update the report with payment info (bankReference, selected bank, and optional receipt)
     const updatedReport = await prisma.report.update({
       where: { id },
-      data: { bankReference },
+      data: {
+        bankReference,
+        ...(resolvedPaymentMethodId ? { paymentMethodId: resolvedPaymentMethodId } : {}),
+        ...(receiptFilename ? { bankReceipt: receiptFilename } : {}),
+      },
       include: {
         status: true,
+        paymentMethod: REPORT_PAYMENT_METHOD_SELECT,
         reportingFee: true,
       }
     });
@@ -367,7 +398,10 @@ export const submitReportPayment = catchAsync(
     if (updatedReport.reportingFee) {
       await (prisma as any).reportingFee.update({
         where: { id: updatedReport.reportingFee.id },
-        data: { currentActionState: "PROCESSING" }
+        data: {
+          currentActionState: "PROCESSING",
+          ...(resolvedPaymentMethodId ? { paymentMethodId: resolvedPaymentMethodId } : {}),
+        }
       });
       
       // Also add an ActionState record so the timeline shows the church submitted it

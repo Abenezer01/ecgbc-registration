@@ -10,6 +10,14 @@ export interface Report {
   file?: string;
   reportedAt: string;
   bankReference?: string;
+  paymentMethodId?: string | null;
+  bankReceipt?: string | null;
+  paymentMethod?: {
+    id: string;
+    value: string;
+    description: string;
+    note?: string;
+  } | null;
   status?: {
     value: string;
     description: string;
@@ -62,7 +70,9 @@ export function useCreateMemberReport() {
       remark,
       bankReference,
       bankSuffix,
+      paymentMethodId,
       report,
+      receipt,
       reportRequestId,
     }: {
       memberId: string;
@@ -72,7 +82,9 @@ export function useCreateMemberReport() {
       remark?: string;
       bankReference?: string;
       bankSuffix?: string;
+      paymentMethodId?: string;
       report?: File;
+      receipt?: File;
       reportRequestId?: string;
     }) => {
       const formData = new FormData();
@@ -90,7 +102,9 @@ export function useCreateMemberReport() {
       if (remark) formData.append("remark", remark);
       if (bankReference) formData.append("bankReference", bankReference);
       if (bankSuffix) formData.append("bankSuffix", bankSuffix);
+      if (paymentMethodId) formData.append("paymentMethodId", paymentMethodId);
       if (report) formData.append("report", report);
+      if (receipt) formData.append("receipt", receipt);
       if (reportRequestId) formData.append("reportRequestId", reportRequestId);
 
       const res = await api.post(`/reports/member`, formData, {
@@ -116,7 +130,9 @@ export function useUpdateMemberReport() {
       remark,
       bankReference,
       bankSuffix,
+      paymentMethodId,
       report,
+      receipt,
     }: {
       reportId: string;
       memberId: string;
@@ -125,7 +141,9 @@ export function useUpdateMemberReport() {
       remark?: string;
       bankReference?: string;
       bankSuffix?: string;
+      paymentMethodId?: string;
       report?: File;
+      receipt?: File | "remove";
     }) => {
       const formData = new FormData();
       formData.append("reportId", reportId);
@@ -138,10 +156,16 @@ export function useUpdateMemberReport() {
       formData.append("reportedAt", formattedDate);
 
       if (crv) formData.append("crv", crv);
-      if (remark) formData.append("remark", remark);
+      if (remark !== undefined) formData.append("remark", remark);
       if (bankReference) formData.append("bankReference", bankReference);
       if (bankSuffix) formData.append("bankSuffix", bankSuffix);
+      if (paymentMethodId !== undefined) formData.append("paymentMethodId", paymentMethodId);
       if (report) formData.append("report", report);
+      if (receipt === "remove") {
+        formData.append("bankReceipt", "remove");
+      } else if (receipt) {
+        formData.append("receipt", receipt);
+      }
 
       const res = await api.patch(`/reports/member`, formData, {
         headers: { "Content-Type": "multipart/form-data" },

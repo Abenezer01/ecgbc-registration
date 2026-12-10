@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { FileText, Plus, Eye, FileDown, Clock, CheckCircle2, AlertCircle, Banknote } from "lucide-react";
-import { DataTable, Button, Modal, ModalFooter, FormField, Input } from "@/components/ui";
+import { FileText, Plus, Eye, FileDown, Clock, CheckCircle2, AlertCircle, Banknote, Receipt } from "lucide-react";
+import { DataTable, Button, Modal, ModalFooter, FormField, Input, Select } from "@/components/ui";
 import {
   usePortalReports,
   usePortalReportRequests,
@@ -14,7 +14,7 @@ import {
   useVerifyPayment,
 } from "@/hooks/usePortalReports";
 import { useChurchProfile } from "@/hooks/useChurchProfile";
-import { fileUrl } from "@/lib/file-url";
+import { fileUrl, getAttachmentFileName } from "@/lib/file-url";
 import { FileViewer } from "@/components/shared/FileViewer";
 import { Landmark, Smartphone } from "lucide-react";
 import { InvoicePreviewModal } from "@/components/modals/InvoicePreviewModal";
@@ -28,6 +28,7 @@ export default function ReportsPage() {
   const [bankReference, setBankReference] = useState("");
   const [remark, setRemark] = useState("");
   const [reportFile, setReportFile] = useState<File | null>(null);
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [selectedMethodId, setSelectedMethodId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -65,7 +66,11 @@ export default function ReportsPage() {
     if (debounceTimer.current) clearTimeout(debounceTimer.current);
     debounceTimer.current = setTimeout(async () => {
       try {
-        const result = await verifyPayment({ reference: bankReference.trim() });
+        const selectedMethod = paymentMethods.find((m) => m.id === selectedMethodId);
+        const result = await verifyPayment({
+          reference: bankReference.trim(),
+          suffix: selectedMethod?.value || undefined,
+        });
         if (feePreview?.amount && Number(result.amount) !== Number(feePreview.amount)) {
           setVerificationStatus("error");
           setVerificationMsg(`Amount mismatch: receipt is ${result.amount} ETB but expected ${feePreview.amount} ETB.`);
@@ -89,6 +94,7 @@ export default function ReportsPage() {
     setBankReference("");
     setRemark("");
     setReportFile(null);
+    setReceiptFile(null);
     setSelectedMethodId(null);
     setError(null);
     setVerificationStatus("idle");
@@ -112,8 +118,10 @@ export default function ReportsPage() {
       await createReport({
         year: linkedRequest?.year ?? new Date().getFullYear(),
         bankReference: bankReference || undefined,
+        paymentMethodId: selectedMethodId || undefined,
         remark: remark || undefined,
         report: reportFile || undefined,
+        receipt: receiptFile || undefined,
         reportRequestId: linkedRequest?.id,
       });
       setAddOpen(false);
@@ -215,6 +223,11 @@ export default function ReportsPage() {
             {row.bankReference && (
               <p className="text-[10px] font-mono text-zinc-500">Ref: {row.bankReference}</p>
             )}
+            {(row.paymentMethod?.note || row.paymentMethod?.description) && (
+              <p className="text-[10px] font-medium text-blue-600">
+                Bank: {row.paymentMethod.note || row.paymentMethod.description}
+              </p>
+            )}
           </div>
         );
       },
@@ -235,7 +248,7 @@ export default function ReportsPage() {
                 <FileDown className="h-3.5 w-3.5" /> Download
               </Button>
               <Button
-                onClick={() => triggerViewer(row.file!, `${row.year}-report.pdf`)}
+                onClick={() => triggerViewer(row.file!, getAttachmentFileName(`${row.year}-report`, row.file))}
                 variant="outline"
                 size="sm"
                 className="!h-8 !text-xs !gap-1 !text-blue-600 !border-blue-200 hover:!bg-blue-50"
@@ -244,7 +257,17 @@ export default function ReportsPage() {
               </Button>
             </>
           )}
-          {!row.file && (
+          {row.bankReceipt && (
+            <Button
+              onClick={() => triggerViewer(row.bankReceipt!, getAttachmentFileName(`${row.year}-bank-receipt`, row.bankReceipt))}
+              variant="outline"
+              size="sm"
+              className="!h-8 !text-xs !gap-1 !text-teal-700 !border-teal-200 hover:!bg-teal-50"
+            >
+              <Receipt className="h-3.5 w-3.5" /> Bank Receipt
+            </Button>
+          )}
+          {!row.file && !row.bankReceipt && (
             <span className="text-xs text-neutral-400 font-medium">No File</span>
           )}
           {row.reportingFee && (
@@ -392,72 +415,106 @@ export default function ReportsPage() {
 
           {/* Payment Method Selector */}
           {paymentMethods.length > 0 && (() => {
-            const telebirr = paymentMethods.filter((m) => m.value === "payment_telebirr");
-            const banks = paymentMethods.filter((m) => m.value !== "payment_telebirr");
+            const enabledAccounts = paymentMethods.filter((m) => m.config === null || m.config.isEnabled);
+            const otherBanks = paymentMethods.filter((m) => m.config !== null && !m.config.isEnabled);
+            const telebirr = enabledAccounts.filter((m) => m.value === "payment_telebirr");
+            const banks = enabledAccounts.filter((m) => m.value !== "payment_telebirr");
             const selectedMethod = paymentMethods.find((m) => m.id === selectedMethodId);
 
             return (
               <div className="space-y-3">
-                <label className="block text-xs font-semibold text-neutral-600">Select Payment Method</label>
+                {enabledAccounts.length > 0 && (
+                  <>
+                    <label className="block text-xs font-semibold text-neutral-600">Select ECGBC Payment Account</label>
 
-                {/* Mobile Money */}
-                {telebirr.length > 0 && (
-                  <div>
-                    <p className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider mb-1.5 flex items-center gap-1">
-                      <Smartphone className="h-3 w-3" /> Mobile Money
-                    </p>
-                    {telebirr.map((m) => {
-                      const isSelected = selectedMethodId === m.id;
-                      return (
-                        <button key={m.id} type="button" onClick={() => setSelectedMethodId(isSelected ? null : m.id)}
-                          className={`w-full flex items-center gap-3 rounded-xl border p-3 text-left transition-all ${isSelected ? "border-green-500 bg-green-50 ring-1 ring-green-400" : "border-neutral-200 bg-white hover:border-green-300"}`}
-                        >
-                          <div className="p-1.5 rounded-lg bg-green-100"><Smartphone className="h-4 w-4 text-green-600" /></div>
-                          <div className="flex-1"><p className="font-semibold text-sm text-neutral-900">{m.description}</p></div>
-                          <div className={`w-4 h-4 rounded-full border-2 ${isSelected ? "border-green-500 bg-green-500" : "border-neutral-300"}`} />
-                        </button>
-                      );
-                    })}
-                  </div>
+                    {/* Mobile Money */}
+                    {telebirr.length > 0 && (
+                      <div>
+                        <p className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider mb-1.5 flex items-center gap-1">
+                          <Smartphone className="h-3 w-3" /> Mobile Money
+                        </p>
+                        {telebirr.map((m) => {
+                          const isSelected = selectedMethodId === m.id;
+                          return (
+                            <button key={m.id} type="button" onClick={() => setSelectedMethodId(isSelected ? null : m.id)}
+                              className={`w-full flex items-center gap-3 rounded-xl border p-3 text-left transition-all ${isSelected ? "border-green-500 bg-green-50 ring-1 ring-green-400" : "border-neutral-200 bg-white hover:border-green-300"}`}
+                            >
+                              <div className="p-1.5 rounded-lg bg-green-100"><Smartphone className="h-4 w-4 text-green-600" /></div>
+                              <div className="flex-1"><p className="font-semibold text-sm text-neutral-900">{m.description}</p></div>
+                              <div className={`w-4 h-4 rounded-full border-2 ${isSelected ? "border-green-500 bg-green-500" : "border-neutral-300"}`} />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Banks */}
+                    {banks.length > 0 && (
+                      <div>
+                        <p className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider mb-1.5 flex items-center gap-1">
+                          <Landmark className="h-3 w-3" /> Bank Transfer
+                        </p>
+                        <div className="grid grid-cols-2 gap-2">
+                          {banks.map((m) => {
+                            const isSelected = selectedMethodId === m.id;
+                            return (
+                              <button key={m.id} type="button" onClick={() => setSelectedMethodId(isSelected ? null : m.id)}
+                                className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left transition-all ${isSelected ? "border-blue-500 bg-blue-50 ring-1 ring-blue-400" : "border-neutral-200 bg-white hover:border-blue-300"}`}
+                              >
+                                <div className="p-1 rounded-md bg-blue-100 flex-shrink-0"><Landmark className="h-3.5 w-3.5 text-blue-600" /></div>
+                                <div className="flex-1 min-w-0">
+                                  <p className="font-semibold text-xs text-neutral-900 leading-tight truncate">{m.note}</p>
+                                  <p className="text-[10px] text-neutral-400 mt-0.5">Bank Transfer</p>
+                                </div>
+                                <div className={`w-3.5 h-3.5 rounded-full border-2 flex-shrink-0 ${isSelected ? "border-blue-500 bg-blue-500" : "border-neutral-300"}`} />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Selected method details */}
+                    {selectedMethod?.config && selectedMethod.config.isEnabled && (
+                      <div className="rounded-lg bg-neutral-50 border border-neutral-200 p-3 text-xs space-y-1">
+                        <p className="font-semibold text-neutral-700 mb-1.5">{selectedMethod.description} — Payment Details</p>
+                        {selectedMethod.config.bankName && <p className="text-neutral-600">Bank: <span className="font-medium">{selectedMethod.config.bankName}</span></p>}
+                        {selectedMethod.config.accountName && <p className="text-neutral-600">Account Name: <span className="font-semibold">{selectedMethod.config.accountName}</span></p>}
+                        {selectedMethod.config.accountNumber && <p className="text-neutral-600">Account No: <span className="font-mono font-bold text-neutral-900">{selectedMethod.config.accountNumber}</span></p>}
+                        {selectedMethod.config.phoneNumber && <p className="text-neutral-600">Phone: <span className="font-mono font-bold text-neutral-900">{selectedMethod.config.phoneNumber}</span></p>}
+                        {selectedMethod.config.instructions && <p className="text-blue-700 mt-1.5 border-t border-neutral-200 pt-1.5">{selectedMethod.config.instructions}</p>}
+                      </div>
+                    )}
+                  </>
                 )}
 
-                {/* Banks */}
-                {banks.length > 0 && (
-                  <div>
-                    <p className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider mb-1.5 flex items-center gap-1">
-                      <Landmark className="h-3 w-3" /> Bank Transfer
-                    </p>
-                    <div className="grid grid-cols-2 gap-2">
-                      {banks.map((m) => {
-                        const isSelected = selectedMethodId === m.id;
-                        return (
-                          <button key={m.id} type="button" onClick={() => setSelectedMethodId(isSelected ? null : m.id)}
-                            className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left transition-all ${isSelected ? "border-blue-500 bg-blue-50 ring-1 ring-blue-400" : "border-neutral-200 bg-white hover:border-blue-300"}`}
-                          >
-                            <div className="p-1 rounded-md bg-blue-100 flex-shrink-0"><Landmark className="h-3.5 w-3.5 text-blue-600" /></div>
-                            <div className="flex-1 min-w-0">
-                              <p className="font-semibold text-xs text-neutral-900 leading-tight truncate">{m.note}</p>
-                              <p className="text-[10px] text-neutral-400 mt-0.5">Bank Transfer</p>
-                            </div>
-                            <div className={`w-3.5 h-3.5 rounded-full border-2 flex-shrink-0 ${isSelected ? "border-blue-500 bg-blue-500" : "border-neutral-300"}`} />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Selected method details */}
-                {selectedMethod?.config && (
-                  <div className="rounded-lg bg-neutral-50 border border-neutral-200 p-3 text-xs space-y-1">
-                    <p className="font-semibold text-neutral-700 mb-1.5">{selectedMethod.description} — Payment Details</p>
-                    {selectedMethod.config.bankName && <p className="text-neutral-600">Bank: <span className="font-medium">{selectedMethod.config.bankName}</span></p>}
-                    {selectedMethod.config.accountName && <p className="text-neutral-600">Account Name: <span className="font-semibold">{selectedMethod.config.accountName}</span></p>}
-                    {selectedMethod.config.accountNumber && <p className="text-neutral-600">Account No: <span className="font-mono font-bold text-neutral-900">{selectedMethod.config.accountNumber}</span></p>}
-                    {selectedMethod.config.phoneNumber && <p className="text-neutral-600">Phone: <span className="font-mono font-bold text-neutral-900">{selectedMethod.config.phoneNumber}</span></p>}
-                    {selectedMethod.config.instructions && <p className="text-blue-700 mt-1.5 border-t border-neutral-200 pt-1.5">{selectedMethod.config.instructions}</p>}
-                  </div>
-                )}
+                <FormField id="paymentMethodId" label="Bank / Payment Method Used (Optional)">
+                  <Select
+                    id="paymentMethodId"
+                    value={selectedMethodId || ""}
+                    onChange={(e) => setSelectedMethodId(e.target.value || null)}
+                  >
+                    <option value="">Select Bank...</option>
+                    {enabledAccounts.length > 0 && (
+                      <optgroup label="ECGBC Enabled Accounts">
+                        {enabledAccounts.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.note || m.description}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {otherBanks.length > 0 && (
+                      <optgroup label="All Other Banks">
+                        {otherBanks.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.note || m.description}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </Select>
+                </FormField>
               </div>
             );
           })()}
@@ -494,6 +551,15 @@ export default function ReportsPage() {
               />
             </FormField>
           </div>
+
+          <FormField id="receiptFile" label="Upload Bank Receipt (PDF / Image — Optional)">
+            <Input
+              id="receiptFile"
+              type="file"
+              accept=".pdf,.png,.jpg,.jpeg,.webp"
+              onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
+            />
+          </FormField>
 
           <FormField id="remark" label="Remarks">
             <Input placeholder="Any additional notes..." value={remark} onChange={(e) => setRemark(e.target.value)} />

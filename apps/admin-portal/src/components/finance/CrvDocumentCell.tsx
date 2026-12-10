@@ -1,17 +1,21 @@
 "use client";
 
 import React from "react";
-import { Receipt } from "lucide-react";
+import { Receipt, FileDown, Eye } from "lucide-react";
 import { Button } from "@/components/ui";
 import { FileViewer } from "@/components/shared/FileViewer";
 import { fileUrl, getAttachmentFileName } from "@/lib/file-url";
 import { ReceiptPreviewModal, ReceiptFeeData } from "./ReceiptPreviewModal";
+import { PaymentMethodRef } from "@/hooks/useFinance";
 
 type ReportLike = {
   id: string;
   year: number;
   crv?: string | null;
   bankReference?: string | null;
+  bankReceipt?: string | null;
+  paymentMethodId?: string | null;
+  paymentMethod?: PaymentMethodRef | null;
   file?: string | null;
   reportedAt?: string | null;
   createdAt?: string | null;
@@ -34,6 +38,7 @@ type ReportLike = {
     status?: string;
     currentActionState?: string;
     crv?: string | null;
+    paymentMethod?: PaymentMethodRef | null;
     note?: string | null;
     paidAt?: string | null;
     sentAt?: string | null;
@@ -95,6 +100,7 @@ export function reportToReceiptFee(
     currency: rf?.currency || "ETB",
     currentActionState: (state || "PAID") as ReceiptFeeData["currentActionState"],
     crv,
+    paymentMethod: rf?.paymentMethod || report.paymentMethod || undefined,
     note: rf?.note || undefined,
     sentAt: rf?.sentAt || undefined,
     paidAt: rf?.paidAt || report.reportedAt || undefined,
@@ -124,6 +130,9 @@ export function reportToReceiptFee(
       year: report.year,
       crv: report.crv || crv,
       bankReference: report.bankReference || undefined,
+      bankReceipt: report.bankReceipt || undefined,
+      paymentMethodId: report.paymentMethodId || undefined,
+      paymentMethod: report.paymentMethod || undefined,
       file: report.file || undefined,
       reportedAt: report.reportedAt || undefined,
       status: report.status
@@ -207,6 +216,147 @@ export function getFeeAttachmentFile(fee: {
     url: fileUrl("report", filePath),
     name: getAttachmentFileName(prefix, filePath),
   };
+}
+
+/**
+ * Resolves authenticated URL and filename for an uploaded report bank receipt.
+ */
+export function getFeeBankReceiptFile(fee: {
+  report?: { year?: number; bankReceipt?: string | null } | null;
+} | null): { url: string; name: string } | null {
+  const receiptPath = fee?.report?.bankReceipt;
+  if (!receiptPath) return null;
+  return {
+    url: fileUrl("report", receiptPath),
+    name: getAttachmentFileName(
+      `${fee?.report?.year || "report"}-bank-receipt`,
+      receiptPath
+    ),
+  };
+}
+
+/**
+ * Resolves a human-readable bank/payment method name from a fee or report record.
+ */
+export function getReportBankLabel(record?: {
+  paymentMethod?: PaymentMethodRef | null;
+  report?: { paymentMethod?: PaymentMethodRef | null } | null;
+} | null): string | undefined {
+  const pm = record?.paymentMethod || record?.report?.paymentMethod;
+  return pm?.note || pm?.description || undefined;
+}
+
+interface ReportBankRefCellProps {
+  report: {
+    bankReference?: string | null;
+    paymentMethod?: PaymentMethodRef | null;
+  };
+}
+
+/**
+ * Displays a report's bank reference together with its selected payment method/bank badge.
+ */
+export function ReportBankRefCell({ report }: ReportBankRefCellProps) {
+  const bankName = getReportBankLabel(report);
+  const bankRef = report.bankReference;
+
+  if (!bankRef && !bankName) {
+    return <span className="text-zinc-400 text-xs">—</span>;
+  }
+
+  return (
+    <div className="space-y-0.5">
+      {bankRef ? (
+        <span className="block text-zinc-600 dark:text-zinc-300 font-mono text-xs font-semibold">
+          {bankRef}
+        </span>
+      ) : (
+        <span className="block text-zinc-400 text-xs">—</span>
+      )}
+      {bankName && (
+        <span className="inline-block text-[11px] font-medium text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/70 rounded px-1.5 py-0.5">
+          {bankName}
+        </span>
+      )}
+    </div>
+  );
+}
+
+interface ReportAttachmentsCellProps {
+  year: number;
+  file?: string | null;
+  bankReceipt?: string | null;
+  onView: (relativePath: string, friendlyName: string) => void;
+  onDownload: (friendlyName: string, relativePath: string) => void;
+  compact?: boolean;
+}
+
+/**
+ * Renders view/download controls for both the annual report PDF and optional bank receipt.
+ */
+export function ReportAttachmentsCell({
+  year,
+  file,
+  bankReceipt,
+  onView,
+  onDownload,
+  compact = false,
+}: ReportAttachmentsCellProps) {
+  if (!file && !bankReceipt) {
+    return <span className="text-xs text-zinc-400 font-medium">No Attachment</span>;
+  }
+
+  const reportName = getAttachmentFileName(`${year}-report`, file);
+  const receiptName = getAttachmentFileName(`${year}-bank-receipt`, bankReceipt);
+
+  return (
+    <div className="flex flex-col gap-1.5" onClick={(e) => e.stopPropagation()}>
+      {file && (
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            onClick={() => onDownload(reportName, file)}
+            variant="outline"
+            size="sm"
+            className="h-7 px-2 text-xs gap-1"
+          >
+            <FileDown className="h-3.5 w-3.5" /> {compact ? "DL" : "Report"}
+          </Button>
+          <Button
+            type="button"
+            onClick={() => onView(file, reportName)}
+            variant="outline"
+            size="sm"
+            className="h-7 px-2 text-xs gap-1 text-blue-600 border-blue-100 hover:bg-blue-50"
+          >
+            <Eye className="h-3.5 w-3.5" /> View
+          </Button>
+        </div>
+      )}
+      {bankReceipt && (
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            onClick={() => onDownload(receiptName, bankReceipt)}
+            variant="outline"
+            size="sm"
+            className="h-7 px-2 text-xs gap-1"
+          >
+            <FileDown className="h-3.5 w-3.5" /> Slip
+          </Button>
+          <Button
+            type="button"
+            onClick={() => onView(bankReceipt, receiptName)}
+            variant="outline"
+            size="sm"
+            className="h-7 px-2 text-xs gap-1 text-emerald-700 border-emerald-200 hover:bg-emerald-50 dark:text-emerald-400 dark:border-emerald-800 dark:hover:bg-emerald-950/30"
+          >
+            <Receipt className="h-3.5 w-3.5" /> Bank Receipt
+          </Button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 interface ReportDocumentModalsProps {

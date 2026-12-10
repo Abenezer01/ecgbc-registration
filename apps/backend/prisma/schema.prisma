@@ -33,6 +33,7 @@ model DataLookup {
   feeRuleMemberTypes         FeeRule[]             @relation("FeeRuleMemberType")
   feeRuleMemberCategories    FeeRule[]             @relation("FeeRuleMemberCategory")
   reportingFeePaymentMethods ReportingFee[]        @relation("FeePaymentMethod")
+  reportPaymentMethods       Report[]              @relation("ReportPaymentMethod")
   paymentMethodConfigs       PaymentMethodConfig[]
   boardMembers               BoardMember[]         @relation("BoardMemberTitle")
   files                      File[]                @relation("FileCategoryLookup")
@@ -168,6 +169,8 @@ model Report {
   reportedAt          DateTime           @default(now())
   bankReference       String? // Bank transaction ref provided by the church
   crv                 String? // CRV receipt number assigned by finance
+  paymentMethodId     String? // Bank / payment method selected for the report payment
+  bankReceipt         String? // Uploaded bank receipt / deposit slip filename
   file                String?
   remark              String?
   statusId            String
@@ -178,6 +181,7 @@ model Report {
   updatedAt           DateTime           @updatedAt @map("updated_at")
   councilFellowship   CouncilFellowship? @relation(fields: [councilFellowshipId], references: [id])
   member              Member?            @relation(fields: [memberId], references: [id])
+  paymentMethod       DataLookup?        @relation("ReportPaymentMethod", fields: [paymentMethodId], references: [id])
   status              DataLookup         @relation("ReportStatusLookup", fields: [statusId], references: [id])
   reportingFee        ReportingFee?
   reportRequest       ReportRequest?     @relation(fields: [reportRequestId], references: [id])
@@ -185,6 +189,7 @@ model Report {
   @@unique([memberId, year])
   @@index([statusId], map: "Report_statusId_fkey")
   @@index([reportRequestId])
+  @@index([paymentMethodId])
 }
 
 model File {

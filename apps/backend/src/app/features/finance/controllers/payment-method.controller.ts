@@ -71,7 +71,7 @@ export const upsertPaymentMethodConfig = catchAsync(
 
 /**
  * GET /church-portal/payment-methods (public to church users)
- * Returns only enabled payment methods with their configs
+ * Returns all payment methods ordered with enabled ECGBC accounts first
  */
 export const getEnabledPaymentMethods = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
@@ -89,7 +89,12 @@ export const getEnabledPaymentMethods = catchAsync(
         note: m.note,
         config: m.paymentMethodConfigs[0] ?? null,
       }))
-      .filter((m) => m.config === null || m.config.isEnabled);
+      .sort((a, b) => {
+        const aEnabled = a.config === null || Boolean(a.config.isEnabled);
+        const bEnabled = b.config === null || Boolean(b.config.isEnabled);
+        if (aEnabled === bEnabled) return 0;
+        return aEnabled ? -1 : 1;
+      });
 
     sendSuccessResponse(res, { methods: result });
   }

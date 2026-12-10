@@ -26,6 +26,8 @@ export const FILENAME: {
     `avatar-${uuidv4()}${path.extname(originalname).toLowerCase()}`,
   REPORT: (originalname: string) =>
     `report-${uuidv4()}${path.extname(originalname).toLowerCase()}`,
+  RECEIPT: (originalname: string) =>
+    `receipt-${uuidv4()}${path.extname(originalname).toLowerCase()}`,
   FILE: (originalname: string) =>
     `file-${uuidv4()}${path.extname(originalname).toLowerCase()}`,
   ORIGINAL: (originalname: string) => {
@@ -44,6 +46,16 @@ export const FILTERS = {
   REPORT: {
     CONTENT: ["application/pdf"],
     MESSAGE: "Only .pdf format allowed!",
+  },
+  RECEIPT: {
+    CONTENT: [
+      "application/pdf",
+      "image/png",
+      "image/jpg",
+      "image/jpeg",
+      "image/webp",
+    ],
+    MESSAGE: "Only .pdf, .png, .jpg, .jpeg and .webp format allowed for receipts!",
   },
   FILE: {
     CONTENT: [
@@ -115,3 +127,72 @@ export const multerConfig = (
   });
   return upload;
 };
+
+const DANGEROUS_UPLOAD_EXTENSIONS = new Set([
+  ".exe", ".bat", ".cmd", ".sh", ".php", ".js", ".html", ".htm",
+  ".vbs", ".ps1", ".svg", ".dll", ".bin", ".phtml", ".phar",
+]);
+
+/**
+ * Shared multi-field upload middleware for annual reports (`report` PDF and optional
+ * `receipt` image/PDF stored under the protected report directory).
+ */
+export function createReportUploadMiddleware() {
+  const storage = multer.diskStorage({
+    destination: (_req, _file, cb) => {
+      cb(null, path.join(__dirname, DESTINANTIONS.FILE.REPORT));
+    },
+    filename: (_req, file, cb) => {
+      const name =
+        file.fieldname === "receipt"
+          ? FILENAME.RECEIPT(file.originalname)
+          : FILENAME.REPORT(file.originalname);
+      cb(null, name);
+    },
+  });
+
+  const upload = multer({
+    storage,
+    limits: {
+      fileSize: 1024 * 1024 * 20, // 20 MB
+      fieldSize: 1024 * 1024 * 20,
+    },
+    fileFilter: (_req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase();
+      if (DANGEROUS_UPLOAD_EXTENSIONS.has(ext)) {
+        cb(null, false);
+        return cb(
+          new AppError(
+            "Upload rejected: File extension not permitted for security reasons.",
+            400
+          )
+        );
+      }
+
+      const rule = file.fieldname === "receipt" ? FILTERS.RECEIPT : FILTERS.REPORT;
+      if (!rule.CONTENT.includes(file.mimetype)) {
+        cb(null, false);
+        return cb(new AppError(rule.MESSAGE, 400));
+      }
+
+      cb(null, true);
+    },
+  });
+
+  return {
+    pre: upload.fields([
+      { name: "report", maxCount: 1 },
+      { name: "receipt", maxCount: 1 },
+    ]),
+    post: (req: any, _res: any, next: any) => {
+      const files = req.files as Record<string, any[]> | undefined;
+      if (files?.report?.[0]) {
+        req.body.file = files.report[0].filename;
+      }
+      if (files?.receipt?.[0]) {
+        req.body.bankReceipt = files.receipt[0].filename;
+      }
+      next();
+    },
+  };
+}

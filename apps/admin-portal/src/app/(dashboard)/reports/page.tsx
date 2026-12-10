@@ -2,14 +2,14 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { FileText, Eye, FileDown, Plus, Banknote, CheckCircle, Users, Clock, Activity, Building, ChevronRight } from "lucide-react";
+import { FileText, Plus, Banknote, CheckCircle, Users, Clock, Activity, Building, ChevronRight } from "lucide-react";
 import { DataTable, Button, Pagination, RowActions, presets, Input } from "@/components/ui";
 import { useAllReports, GlobalReport, useReportSummary } from "@/hooks/useAllReports";
 import { useReportRequests, useCreateReportRequest, useUpdateReportRequest, useDeleteReportRequest, ReportRequestData } from "@/hooks/useReportRequests";
 import { useGenerateMissingFees } from "@/hooks/useFeeRules";
-import { fileUrl, getAttachmentFileName } from "@/lib/file-url";
+import { fileUrl } from "@/lib/file-url";
 import { ReceiptFeeData } from "@/components/finance/ReceiptPreviewModal";
-import { CrvDocumentCell, ReportDocumentModals, reportToReceiptFee } from "@/components/finance/CrvDocumentCell";
+import { CrvDocumentCell, ReportBankRefCell, ReportAttachmentsCell, ReportDocumentModals, reportToReceiptFee } from "@/components/finance/CrvDocumentCell";
 import { Modal } from "@/components/ui/Modal";
 import { DateInput } from "@/components/ui";
 import { Label } from "@/components/ui/Label";
@@ -218,7 +218,7 @@ export default function ReportsPage() {
     {
       key: "bankReference",
       header: "Bank Ref #",
-      cell: (row: GlobalReport) => <span className="text-xs font-mono text-neutral-500">{row.bankReference || "—"}</span>,
+      cell: (row: GlobalReport) => <ReportBankRefCell report={row} />,
     },
     {
       key: "crv",
@@ -229,30 +229,17 @@ export default function ReportsPage() {
     },
     {
       key: "file",
-      header: "Attachment",
-      cell: (row: GlobalReport) => {
-        if (!row.file) return <span className="text-xs text-neutral-400 font-medium">No Attachment</span>;
-        return (
-          <div className="flex items-center gap-2">
-            <Button
-              onClick={() => triggerViewer(row.file!, getAttachmentFileName(`${row.year}-report`, row.file))}
-              variant="outline"
-              size="sm"
-              className="h-8 text-xs gap-1 text-blue-600 border-blue-100 hover:bg-blue-50"
-            >
-              <Eye className="h-3.5 w-3.5" /> View
-            </Button>
-            <Button
-              onClick={() => handleDownload(`${row.year}-report`, row.file!)}
-              variant="outline"
-              size="sm"
-              className="h-8 text-xs gap-1"
-            >
-              <FileDown className="h-3.5 w-3.5" /> DL
-            </Button>
-          </div>
-        );
-      },
+      header: "Attachments",
+      cell: (row: GlobalReport) => (
+        <ReportAttachmentsCell
+          year={row.year}
+          file={row.file}
+          bankReceipt={row.bankReceipt}
+          onView={triggerViewer}
+          onDownload={handleDownload}
+          compact
+        />
+      ),
     },
   ];
 

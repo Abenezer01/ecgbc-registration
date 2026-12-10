@@ -144,7 +144,7 @@ export async function resolveFeeAndCreate(
     }),
     prisma.report.findUnique({
       where: { id: reportId },
-      select: { bankReference: true, crv: true },
+      select: { bankReference: true, crv: true, paymentMethodId: true },
     })
   ]);
 
@@ -177,6 +177,7 @@ export async function resolveFeeAndCreate(
         memberId,
         amount: new Decimal(0),
         currency: "ETB",
+        paymentMethodId: report?.paymentMethodId ?? null,
         currentActionState: initialActionState,
         isOverridden: false,
         ...(initialActionState === "PAID" ? { paidAt: new Date() } : {}),
@@ -221,6 +222,7 @@ export async function resolveFeeAndCreate(
       feeRuleId: bestRule.id,
       isLate,
       isOverridden: false,
+      ...(report?.paymentMethodId ? { paymentMethodId: report.paymentMethodId } : {}),
     },
     create: {
       reportId,
@@ -229,6 +231,7 @@ export async function resolveFeeAndCreate(
       baseAmount,
       currency: bestRule.currency,
       feeRuleId: bestRule.id,
+      paymentMethodId: report?.paymentMethodId ?? null,
       isLate,
       currentActionState: initialActionState,
       isOverridden: false,

@@ -7,6 +7,14 @@ export interface GlobalReport {
   year: number;
   crv?: string;
   bankReference?:string;
+  paymentMethodId?: string | null;
+  bankReceipt?: string | null;
+  paymentMethod?: {
+    id: string;
+    value: string;
+    description: string;
+    note?: string;
+  } | null;
   remark?: string;
   file?: string;
   reportedAt: string;

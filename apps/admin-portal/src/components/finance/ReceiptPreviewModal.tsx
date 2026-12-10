@@ -47,6 +47,12 @@ function buildReceiptHtml(fee: ReceiptFeeData): string {
       ? fee.report.bankReference.trim()
       : "");
   const bankReference = fee.report?.bankReference || "";
+  const paymentMethodLabel =
+    fee.paymentMethod?.note ||
+    fee.paymentMethod?.description ||
+    fee.report?.paymentMethod?.note ||
+    fee.report?.paymentMethod?.description ||
+    "";
   const paidDate = formatReceiptDate(
     fee.paidAt || fee.report?.reportedAt || fee.updatedAt || fee.createdAt
   );
@@ -155,6 +161,14 @@ function buildReceiptHtml(fee: ReceiptFeeData): string {
             <p style="color: #71717a; font-size: 12px; margin: 0 0 4px 0; font-weight: 500;">Report Year</p>
             <p style="color: #18181b; font-size: 14px; margin: 0; font-weight: 600;">${escapeHtml(yearLabel)}</p>
           </div>
+          ${
+            paymentMethodLabel
+              ? `<div>
+                  <p style="color: #71717a; font-size: 12px; margin: 0 0 4px 0; font-weight: 500;">Payment Method</p>
+                  <p style="color: #18181b; font-size: 14px; margin: 0; font-weight: 600;">${escapeHtml(paymentMethodLabel)}</p>
+                </div>`
+              : ""
+          }
         </div>
         ${
           fee.note

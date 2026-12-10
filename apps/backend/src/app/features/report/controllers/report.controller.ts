@@ -9,15 +9,15 @@ import {
   isNonSubmittedReportStatus,
   submittedReportStatusWhere,
 } from "../enums/report-status.enum";
-import {
-  DESTINANTIONS,
-  FILTERS,
-  multerConfig,
-  RESOURCES,
-} from "../../../config/multer.config";
+import { createReportUploadMiddleware } from "../../../config/multer.config";
 import { sendSuccessResponse, sendSuccessResponseWithMessage, sendPaginatedResponse } from "../../../shared/helpers/response.helper";
 import { resolveFeeAndCreate } from "../../finance/services/fee-resolver.service";
 import { logActivity, ActivityAction, ActivityEntity } from "../../../shared/services/activity.service";
+import {
+  deleteStoredReportFile,
+  REPORT_PAYMENT_METHOD_SELECT,
+  resolvePaymentMethodId,
+} from "../utils/report-payment.util";
 import {
   assertFellowshipRbacAccess,
   buildFellowshipWhere,
@@ -25,14 +25,6 @@ import {
   buildReportingFeeScopeWhere,
   resolveReportRbacContext,
 } from "../utils/report-rbac.util";
-import fs from 'fs';
-import path from 'path';
-
-const upload = multerConfig(
-  RESOURCES.REPORT,
-  DESTINANTIONS.FILE.REPORT,
-  FILTERS.REPORT
-);
 
 // RBAC helpers
 async function assertAccessToMemberId(req: Request, memberId: string) {
@@ -51,21 +43,9 @@ async function assertAccessToFellowshipId(req: Request, fellowshipId: string) {
 }
 
 /**
- * Upload Middleware
+ * Upload Middleware (handles both report PDF and optional bank receipt image/PDF)
  */
-export const uploadReport = {
-  pre: upload.single("report"),
-  post: (req: Request, _: Response, next: NextFunction) => {
-    console.log("req.file");
-    console.log(req.file);
-
-    if (req.file) {
-      req.body.file = req.file.filename;
-    }
-
-    next();
-  },
-};
+export const uploadReport = createReportUploadMiddleware();
 
 export const getReports = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
@@ -83,6 +63,7 @@ export const getReports = catchAsync(
           status: true,
           member: { include: { region: { select: { id: true, description: true } } } },
           councilFellowship: true,
+          paymentMethod: REPORT_PAYMENT_METHOD_SELECT,
           reportingFee: true,
           reportRequest: { select: { id: true, title: true, year: true } },
         },
@@ -244,7 +225,7 @@ export const getReport = catchAsync(
       where: {
         id: req.params.id,
       },
-      include: { status: true, member: { include: { type: { select: { value: true } } } }, councilFellowship: true, reportingFee: true },
+      include: { status: true, member: { include: { type: { select: { value: true } } } }, councilFellowship: true, paymentMethod: REPORT_PAYMENT_METHOD_SELECT, reportingFee: true },
     });
 
     if (!report) {
@@ -268,7 +249,7 @@ export const getReport = catchAsync(
 
 export const createMemberReport = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
-    let { year, member, reportedAt, file, bankReference, bankSuffix, remark, reportRequestId } = req.body;
+    let { year, member, reportedAt, file, bankReference, bankSuffix, paymentMethodId, bankReceipt, remark, reportRequestId } = req.body;
 
     const reportedStatus = await prisma.dataLookup.findUnique({
       where: { value: ReportStatus.REPORTED },
@@ -315,6 +296,11 @@ export const createMemberReport = catchAsync(
       return next(new AppError('Bank Reference is required.', 400));
     }
 
+    const resolvedPaymentMethodId = await resolvePaymentMethodId(
+      paymentMethodId,
+      bankSuffix
+    );
+
     const reportData = {
       reportedAt: reportedAtDate,
       year: Number(year),
@@ -323,6 +309,8 @@ export const createMemberReport = catchAsync(
       councilFellowshipId: memberRecord.councilFellowshipId,
       file: file || "",
       bankReference: trimmedBankReference,
+      paymentMethodId: resolvedPaymentMethodId,
+      ...(bankReceipt ? { bankReceipt } : {}),
       remark: remark || "",
       ...(reportRequestId && { reportRequestId }),
     };
@@ -331,18 +319,18 @@ export const createMemberReport = catchAsync(
       ? await prisma.report.update({
           where: { id: existingReport.id },
           data: reportData,
-          include: { status: true, member: true, councilFellowship: true, reportingFee: true },
+          include: { status: true, member: true, councilFellowship: true, paymentMethod: REPORT_PAYMENT_METHOD_SELECT, reportingFee: true },
         })
       : await prisma.report.create({
           data: reportData,
-          include: { status: true, member: true, councilFellowship: true, reportingFee: true },
+          include: { status: true, member: true, councilFellowship: true, paymentMethod: REPORT_PAYMENT_METHOD_SELECT, reportingFee: true },
         });
 
     await resolveFeeAndCreate(report.id, member, reportRequestId);
     
     const freshReport = await prisma.report.findUnique({
       where: { id: report.id },
-      include: { status: true, member: true, councilFellowship: true, reportingFee: true },
+      include: { status: true, member: true, councilFellowship: true, paymentMethod: REPORT_PAYMENT_METHOD_SELECT, reportingFee: true },
     });
 
     // Log activity
@@ -362,7 +350,7 @@ export const createFellowshipReport = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
     console.log(req.body);
 
-    let { year, fellowship, file, bankReference, bankSuffix, remark } = req.body;
+    let { year, fellowship, file, bankReference, bankSuffix, paymentMethodId, bankReceipt, remark } = req.body;
 
     const reportedStatus = (await prisma.dataLookup.findUnique({
       where: { value: ReportStatus.REPORTED },
@@ -387,6 +375,11 @@ export const createFellowshipReport = catchAsync(
     const trimmedBankReference =
       typeof bankReference === "string" ? bankReference.trim() : "";
 
+    const resolvedPaymentMethodId = await resolvePaymentMethodId(
+      paymentMethodId,
+      bankSuffix
+    );
+
     const report = await prisma.report.create({
       data: {
         year: Number(year),
@@ -394,9 +387,11 @@ export const createFellowshipReport = catchAsync(
         councilFellowshipId: fellowship,
         file: file ? file : "",
         bankReference: trimmedBankReference,
+        paymentMethodId: resolvedPaymentMethodId,
+        ...(bankReceipt ? { bankReceipt } : {}),
         remark: remark ? remark : "",
       },
-      include: { status: true, member: true, councilFellowship: true },
+      include: { status: true, member: true, councilFellowship: true, paymentMethod: REPORT_PAYMENT_METHOD_SELECT },
     });
 
     // Log activity
@@ -415,8 +410,15 @@ export const createFellowshipReport = catchAsync(
 export const updateMemberReport = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
     console.log(req.body);
-const removeFile = req.body.report ==='remove'
-    let { reportId, file, bankReference, bankSuffix, remark ,reportedAt,} = req.body;
+    const removeFile = req.body.report === 'remove';
+    const removeBankReceipt = req.body.bankReceipt === 'remove';
+    let { reportId, file, bankReference, bankSuffix, paymentMethodId, bankReceipt, remark, reportedAt } = req.body;
+    const hasPaymentMethodInput =
+      Object.prototype.hasOwnProperty.call(req.body, "paymentMethodId") ||
+      Object.prototype.hasOwnProperty.call(req.body, "bankSuffix");
+    const resolvedPaymentMethodId = hasPaymentMethodInput
+      ? await resolvePaymentMethodId(paymentMethodId, bankSuffix)
+      : undefined;
     const reportedStatus = (await prisma.dataLookup.findUnique({where:{value:ReportStatus.REPORTED}})) as unknown as DataLookup;
 
     // RBAC: ensure the staff can access this report before update
@@ -445,11 +447,13 @@ const removeFile = req.body.report ==='remove'
       statusId: reportedStatus.id,
     };
     if (file) updatedData.file = file;
-    if (remark) updatedData.remark = remark;
+    if (remark !== undefined) updatedData.remark = remark;
     if (trimmedBankReference) updatedData.bankReference = trimmedBankReference;
-    if(reportedAt) updatedData.reportedAt = new Date(reportedAt)
+    if (hasPaymentMethodInput) updatedData.paymentMethodId = resolvedPaymentMethodId;
+    if (reportedAt) updatedData.reportedAt = new Date(reportedAt);
       const existingReport = await prisma.report.findUnique({
         where: { id: reportId },
+        include: { reportingFee: { select: { id: true } } },
       });
   
       if (!existingReport) {
@@ -457,45 +461,31 @@ const removeFile = req.body.report ==='remove'
           new AppError(`Report with ID ${reportId} does not exist`, 400)
         );
       }
-      if(removeFile){
-        const oldFilePath = existingReport.file 
-        ? path.join(__dirname, "../../" +  DESTINANTIONS.FILE.REPORT, existingReport.file)
-        : null;
-        if (oldFilePath && fs.existsSync(oldFilePath)) {
-          try {
-            fs.unlinkSync(oldFilePath);
-            console.log(`Successfully deleted old file: ${oldFilePath}`);
-          } catch (err) {
-            console.error(`Error deleting old file ${oldFilePath}:`, err);
-            // Optionally, you might want to return an error or log more formally
-          }
-        }
-        updatedData.file = ""; 
+      if (removeFile) {
+        deleteStoredReportFile(existingReport.file);
+        updatedData.file = "";
+      } else if (file !== undefined) {
+        deleteStoredReportFile(existingReport.file);
+        updatedData.file = file;
       }
-  // Handle file update/removal
-  if (file !== undefined) { // Check if 'file' property exists in the request body
-    const oldFilePath = existingReport.file 
-      ? path.join(__dirname, "../../" +  DESTINANTIONS.FILE.REPORT, existingReport.file)
-      : null;
-
-  // User wants to update with a new file
-      if (oldFilePath && fs.existsSync(oldFilePath)) {
-        try {
-          fs.unlinkSync(oldFilePath);
-          console.log(`Successfully deleted old file: ${oldFilePath}`);
-        } catch (err) {
-          console.error(`Error deleting old file ${oldFilePath}:`, err);
-          // Optionally, you might want to return an error or log more formally
-        }
+      if (removeBankReceipt) {
+        deleteStoredReportFile(existingReport.bankReceipt);
+        updatedData.bankReceipt = null;
+      } else if (typeof bankReceipt === "string" && bankReceipt.trim()) {
+        deleteStoredReportFile(existingReport.bankReceipt);
+        updatedData.bankReceipt = bankReceipt.trim();
       }
-      updatedData.file = file; // Set new file in database
-    
-  }
     const report = await prisma.report.update({
       where: { id: reportId },
       data: updatedData,
-      include: { status: true, member: true, councilFellowship: true, reportingFee: true },
+      include: { status: true, member: true, councilFellowship: true, paymentMethod: REPORT_PAYMENT_METHOD_SELECT, reportingFee: true },
     });
+    if (hasPaymentMethodInput && existingReport.reportingFee) {
+      await prisma.reportingFee.update({
+        where: { id: existingReport.reportingFee.id },
+        data: { paymentMethodId: resolvedPaymentMethodId ?? null },
+      });
+    }
     if (!report) {
       return next(
         new AppError(`Report with ID ${reportId} does not exist`, 400)
@@ -539,19 +529,9 @@ export const deleteReport = catchAsync(
       await assertAccessToFellowshipId(req, reportToDelete.councilFellowshipId);
     }
 
-    // If the report has an associated file, delete it
-    if (reportToDelete.file) {
-      const filePath = path.join(__dirname, "../../" +  DESTINANTIONS.FILE.REPORT, reportToDelete.file);
-      if (fs.existsSync(filePath)) {
-        try {
-          fs.unlinkSync(filePath);
-          console.log(`Successfully deleted file: ${filePath}`);
-        } catch (err) {
-          console.error(`Error deleting file ${filePath}:`, err);
-         
-        }
-      }
-    }
+    // Delete stored report document and bank receipt files if present
+    deleteStoredReportFile(reportToDelete.file);
+    deleteStoredReportFile(reportToDelete.bankReceipt);
 
     // Delete the report from the database
     await prisma.report.delete({

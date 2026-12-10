@@ -1,16 +1,17 @@
 "use client";
 
 import React, { useState } from "react";
-import { FileText, Plus, Eye, FileDown } from "lucide-react";
-import { Badge, DataTable, Button, DateInput, Modal, ModalFooter, FormField, Input, RowActions, presets, Select } from "@/components/ui";
+import { FileText, Plus } from "lucide-react";
+import { Badge, DataTable, Button, DateInput, Modal, ModalFooter, FormField, Input, RowActions, presets } from "@/components/ui";
 import { useMemberReports, useCreateMemberReport, useUpdateMemberReport, useDeleteMemberReport } from "@/hooks/useMemberReports";
 import { usePaymentMethods } from "@/hooks/useFinance";
 import { BankReferenceField } from "@/components/finance/BankReferenceField";
+import { BankSelectField, BankReceiptField } from "@/components/finance/ReportPaymentFields";
 import { useAuth } from "@/hooks/useAuth";
 import { PERMISSIONS } from "@/lib/permissions";
 import { fileUrl, getAttachmentFileName } from "@/lib/file-url";
 import { ReceiptFeeData } from "@/components/finance/ReceiptPreviewModal";
-import { CrvDocumentCell, ReportDocumentModals, reportToReceiptFee } from "@/components/finance/CrvDocumentCell";
+import { CrvDocumentCell, ReportBankRefCell, ReportAttachmentsCell, ReportDocumentModals, reportToReceiptFee } from "@/components/finance/CrvDocumentCell";
 import ActionStateDrawer from "@/components/action-state/ActionStateDrawer";
 
 interface ReportsTabProps {
@@ -28,10 +29,13 @@ export function ReportsTab({ member }: ReportsTabProps) {
   // Form states
   const [year, setYear] = useState("");
   const [bankReference, setBankReference] = useState("");
+  const [paymentMethodId, setPaymentMethodId] = useState("");
   const [bankSuffix, setBankSuffix] = useState("");
   const [reportedAt, setReportedAt] = useState("");
   const [remark, setRemark] = useState("");
   const [reportFile, setReportFile] = useState<File | null>(null);
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [removeBankReceipt, setRemoveBankReceipt] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // File Viewer & CRV Receipt states
@@ -52,10 +56,13 @@ export function ReportsTab({ member }: ReportsTabProps) {
   const resetForm = () => {
     setYear("");
     setBankReference("");
+    setPaymentMethodId("");
     setBankSuffix("");
     setReportedAt("");
     setRemark("");
     setReportFile(null);
+    setReceiptFile(null);
+    setRemoveBankReceipt(false);
     setError(null);
   };
 
@@ -76,9 +83,11 @@ export function ReportsTab({ member }: ReportsTabProps) {
         year: Number(year),
         bankReference: trimmedBankReference,
         bankSuffix: bankSuffix || undefined,
+        paymentMethodId: paymentMethodId || undefined,
         reportedAt: reportedAt || undefined,
         remark: remark || undefined,
         report: reportFile || undefined,
+        receipt: receiptFile || undefined,
       });
       setAddOpen(false);
       resetForm();
@@ -102,9 +111,11 @@ export function ReportsTab({ member }: ReportsTabProps) {
         memberId,
         bankReference: trimmedBankReference,
         bankSuffix: bankSuffix || undefined,
+        paymentMethodId,
         reportedAt: reportedAt || undefined,
         remark: remark || undefined,
         report: reportFile || undefined,
+        receipt: receiptFile ? receiptFile : removeBankReceipt ? "remove" : undefined,
       });
       setEditOpen(false);
       setSelectedReport(null);
@@ -146,9 +157,13 @@ export function ReportsTab({ member }: ReportsTabProps) {
     setSelectedReport(row);
     setYear(row.year?.toString() || "");
     setBankReference(row.bankReference || "");
-    setBankSuffix("");
+    setPaymentMethodId(row.paymentMethod?.id || row.paymentMethodId || "");
+    setBankSuffix(row.paymentMethod?.value || row.bankSuffix || "");
     setReportedAt(row.reportedAt ? row.reportedAt.split("T")[0] : "");
     setRemark(row.remark || "");
+    setReportFile(null);
+    setReceiptFile(null);
+    setRemoveBankReceipt(false);
     setEditOpen(true);
   };
 
@@ -170,7 +185,7 @@ export function ReportsTab({ member }: ReportsTabProps) {
     {
       key: "bankReference",
       header: "Bank Reference",
-      cell: (row: any) => <span className="text-zinc-500 font-mono text-xs font-semibold">{row.bankReference || "—"}</span>,
+      cell: (row: any) => <ReportBankRefCell report={row} />,
     },
     {
       key: "crv",
@@ -206,34 +221,16 @@ export function ReportsTab({ member }: ReportsTabProps) {
     },
     {
       key: "file",
-      header: "Attachment",
-      cell: (row: any) => {
-        if (row.file) {
-          return (
-            <div className="flex items-center gap-2">
-              <Button
-                onClick={() => handleDownload(`${row.year}-report`, row.file)}
-                variant="outline"
-                size="sm"
-                className="h-8 text-xs gap-1"
-              >
-                <FileDown className="h-3.5 w-3.5" /> Download
-              </Button>
-              <Button
-                onClick={() => triggerViewer(row.file, getAttachmentFileName(`${row.year}-report`, row.file))}
-                variant="outline"
-                size="sm"
-                className="h-8 text-xs gap-1 text-blue-600 border-blue-100 hover:bg-blue-50"
-              >
-                <Eye className="h-3.5 w-3.5" /> View
-              </Button>
-            </div>
-          );
-        }
-        return (
-          <div className="text-xs text-zinc-400 font-medium">No Attachment</div>
-        );
-      },
+      header: "Attachments",
+      cell: (row: any) => (
+        <ReportAttachmentsCell
+          year={row.year}
+          file={row.file}
+          bankReceipt={row.bankReceipt}
+          onView={triggerViewer}
+          onDownload={handleDownload}
+        />
+      ),
     },
     ...(canEdit || canDelete ? [{
       key: "actions",
@@ -313,17 +310,15 @@ export function ReportsTab({ member }: ReportsTabProps) {
             </FormField>
           </div>
           <div className="grid grid-cols-2 gap-4">
-            <FormField id="bankSuffix" label="Payment Method (Bank)">
-              <Select
-                value={bankSuffix}
-                onChange={(e) => setBankSuffix(e.target.value)}
-              >
-                <option value="">Select Bank...</option>
-                {paymentMethods.filter(m => m.config?.isEnabled).map(m => (
-                  <option key={m.value} value={m.value}>{m.description}</option>
-                ))}
-              </Select>
-            </FormField>
+            <BankSelectField
+              id="bankSuffix"
+              value={paymentMethodId}
+              methods={paymentMethods}
+              onChange={(id, method) => {
+                setPaymentMethodId(id);
+                setBankSuffix(method?.value || "");
+              }}
+            />
             <BankReferenceField
               id="bankReference"
               value={bankReference}
@@ -349,6 +344,11 @@ export function ReportsTab({ member }: ReportsTabProps) {
                 className="w-full text-sm border border-zinc-200 dark:border-zinc-800 rounded-lg p-2"
               />
             </FormField>
+            <BankReceiptField
+              id="bankReceipt"
+              file={receiptFile}
+              onFileChange={setReceiptFile}
+            />
           </div>
           <ModalFooter>
             <Button type="button" variant="outline" onClick={() => { setAddOpen(false); resetForm(); }}>Cancel</Button>
@@ -378,17 +378,15 @@ export function ReportsTab({ member }: ReportsTabProps) {
             </FormField>
           </div>
           <div className="grid grid-cols-2 gap-4">
-            <FormField id="bankSuffix-edit" label="Payment Method (Bank)">
-              <Select
-                value={bankSuffix}
-                onChange={(e) => setBankSuffix(e.target.value)}
-              >
-                <option value="">Select Bank...</option>
-                {paymentMethods.filter(m => m.config?.isEnabled).map(m => (
-                  <option key={m.value} value={m.value}>{m.description}</option>
-                ))}
-              </Select>
-            </FormField>
+            <BankSelectField
+              id="bankSuffix-edit"
+              value={paymentMethodId}
+              methods={paymentMethods}
+              onChange={(id, method) => {
+                setPaymentMethodId(id);
+                setBankSuffix(method?.value || "");
+              }}
+            />
             <BankReferenceField
               id="bankReference-edit"
               value={bankReference}
@@ -414,6 +412,26 @@ export function ReportsTab({ member }: ReportsTabProps) {
                 className="w-full text-sm border border-zinc-200 dark:border-zinc-800 rounded-lg p-2"
               />
             </FormField>
+            <BankReceiptField
+              id="bankReceipt-edit"
+              file={receiptFile}
+              existingReceipt={selectedReport?.bankReceipt}
+              removeExisting={removeBankReceipt}
+              onFileChange={setReceiptFile}
+              onRemoveExistingChange={setRemoveBankReceipt}
+              onViewExisting={
+                selectedReport?.bankReceipt
+                  ? () =>
+                      triggerViewer(
+                        selectedReport.bankReceipt,
+                        getAttachmentFileName(
+                          `${selectedReport.year}-bank-receipt`,
+                          selectedReport.bankReceipt
+                        )
+                      )
+                  : undefined
+              }
+            />
           </div>
           <ModalFooter>
             <Button type="button" variant="outline" onClick={() => { setEditOpen(false); resetForm(); }}>Cancel</Button>

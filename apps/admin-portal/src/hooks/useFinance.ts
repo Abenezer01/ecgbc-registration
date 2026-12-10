@@ -12,6 +12,13 @@ export interface FeeStatusType {
   PAID: "PAID";
 }
 
+export interface PaymentMethodRef {
+  id: string;
+  value: string;
+  description: string;
+  note?: string;
+}
+
 export interface ReportingFee {
   id: string;
   reportId: string;
@@ -21,6 +28,7 @@ export interface ReportingFee {
   currentActionState: "DRAFT" | "ISSUED" | "PROCESSING" | "PAID" | "RECONCILED";
 
   crv?: string;
+  paymentMethod?: PaymentMethodRef | null;
   note?: string;
   sentAt?: string;
   paidAt?: string;
@@ -53,6 +61,9 @@ export interface ReportingFee {
     year: number;
     crv?: string;
     bankReference?: string;
+    bankReceipt?: string | null;
+    paymentMethodId?: string | null;
+    paymentMethod?: PaymentMethodRef | null;
     file?: string;
     reportedAt?: string;
     status?: {
