@@ -53,6 +53,9 @@ jobs:
             SUPER_ADMIN_EMAIL="${{ secrets.SUPER_ADMIN_EMAIL }}"
             SUPER_ADMIN_PASSWORD="${{ secrets.SUPER_ADMIN_PASSWORD }}"
             PAYMENT_VERIFY_API_KEY="${{ secrets.PAYMENT_VERIFY_API_KEY }}"
+            LINKS_VERIFY_API_KEY="${{ secrets.LINKS_VERIFY_API_KEY }}"
+            PAYMENT_VERIFY_PROVIDER="${{ secrets.PAYMENT_VERIFY_PROVIDER }}"
+            CHEKI_API_URL="${{ secrets.CHEKI_API_URL }}"
             NEXT_PUBLIC_API_URL="${{ secrets.NEXT_PUBLIC_API_URL }}"
             EOF
             

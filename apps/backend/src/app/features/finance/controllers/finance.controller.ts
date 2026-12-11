@@ -6,7 +6,10 @@ import {
   sendSuccessResponse,
   sendPaginatedResponse,
 } from "../../../shared/helpers/response.helper";
-import { verifyPaymentWithGateway } from "../services/verification.service";
+import {
+  assertRecipientMatchesConfig,
+  verifyPaymentWithGateway,
+} from "../services/verification.service";
 import { FeeStatus } from "../enums/fee-status.enum";
 import { submittedReportStatusWhere } from "../../report/enums/report-status.enum";
 import nodemailer from "nodemailer";
@@ -940,25 +943,8 @@ export const verifyPayment = catchAsync(
       }
     }
 
-    // 2. Check if the recipient name matches the configured account names
-    if (verificationResult.creditedPartyName) {
-      const paymentConfigs = await prisma.paymentMethodConfig.findMany({
-        where: { isEnabled: true },
-      });
-      const validNames = paymentConfigs
-        .map(c => c.accountName?.trim().toLowerCase())
-        .filter(Boolean) as string[];
-        
-      if (validNames.length > 0) {
-        const incomingName = verificationResult.creditedPartyName.trim().toLowerCase();
-        // Allow a match if one string contains the other (e.g. "ECGBC" vs "ECGBC HEAD OFFICE")
-        const isMatch = validNames.some(name => incomingName.includes(name) || name.includes(incomingName));
-        
-        if (!isMatch) {
-          return next(new AppError(`The recipient name on the receipt (${verificationResult.creditedPartyName}) does not match our configured account name.`, 400));
-        }
-      }
-    }
+    // 2. Check if the recipient account or name matches our configured ECGBC accounts
+    await assertRecipientMatchesConfig(verificationResult);
 
     sendSuccessResponse(res, { verification: verificationResult });
   }
