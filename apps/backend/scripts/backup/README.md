@@ -21,6 +21,14 @@
 4. Assign the new **Backups & Local Sync** permissions (`backup.*`, `sync.*`) to administrator roles under **Settings → Roles**.
 
 ### B. Local Windows Standby Preparation
+Run the all-in-one setup script (handles Windows Long Paths, `rclone`, Docker Desktop, `.env.local-mirror`, container build, initial sync, and Task Scheduler):
+```powershell
+cd C:\Users\User\Documents\Projects\ECGBC\registration\apps\backend
+.\scripts\setup-local-standby.ps1 -VpsHost <VPS_IP> -VpsUser deploy -SyncApiKey "<KEY>"
+```
+Or run interactively with no flags (`.\scripts\setup-local-standby.ps1`).
+
+*(Manual step-by-step equivalent if needed:)*
 1. Enable Windows Long Paths (recommended for large nested document mirrors):
    ```powershell
    Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -Name "LongPathsEnabled" -Value 1

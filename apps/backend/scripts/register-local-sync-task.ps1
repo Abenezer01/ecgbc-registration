@@ -16,6 +16,12 @@ param(
 
     [string]$LocalMirrorDir = "C:\ecgbc-mirror",
 
+    [string]$RemoteBackendPath = "ecgbc-registration/apps/backend",
+
+    [int]$Port = 22,
+
+    [string]$KeyFile = (Join-Path $env:USERPROFILE ".ssh\id_ed25519"),
+
     [string]$DailyTime = "02:30",
 
     [string]$VpsApiUrl = "",
@@ -27,7 +33,7 @@ param(
 
 $scriptPath = (Resolve-Path (Join-Path $PSScriptRoot "sync-from-vps.ps1")).Path
 
-$baseArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`" -VpsHost `"$VpsHost`" -VpsUser `"$VpsUser`" -LocalMirrorDir `"$LocalMirrorDir`""
+$baseArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`" -VpsHost `"$VpsHost`" -VpsUser `"$VpsUser`" -LocalMirrorDir `"$LocalMirrorDir`" -RemoteBackendPath `"$RemoteBackendPath`" -Port $Port -KeyFile `"$KeyFile`""
 if ($VpsApiUrl -and $SyncApiKey) {
     $baseArgs += " -VpsApiUrl `"$VpsApiUrl`" -SyncApiKey `"$SyncApiKey`""
 }
