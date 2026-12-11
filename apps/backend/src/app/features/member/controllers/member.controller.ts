@@ -8,6 +8,7 @@ import { CommonObjectState, MemberType } from "../../data-lookup/enums/data-look
 import { sendSuccessResponse, sendPaginatedResponse } from "../../../shared/helpers/response.helper";
 import { logActivity, ActivityAction, ActivityEntity } from "../../../shared/services/activity.service";
 import { CertificateService } from "../../../shared/services/certificate.service";
+import { autoPopulateMissingContactPersonForMember } from "../../../shared/services/contact-person-matcher.service";
 import { CertificateLetterService } from "../../../shared/services/certificate-letter.service";
 import { staffHasPermission } from "../../auth/middlewares/auth.middleware";
 import { MemberPermission } from "../../permission/enums/permission.enum";
@@ -476,6 +477,7 @@ export const createMember = catchAsync(
       },
       include: {
         boardMembers: { include: { title: true } },
+        contactPerson: true,
         type: true,
         previousType: true,
         state: true,
@@ -483,6 +485,13 @@ export const createMember = catchAsync(
         reports: true,
       },
     });
+
+    if (!(contactPersonFullName && contactPersonPhoneNumber)) {
+      const matchResult = await autoPopulateMissingContactPersonForMember(member.id);
+      if (matchResult.contactPerson) {
+        (member as any).contactPerson = matchResult.contactPerson;
+      }
+    }
 
     for (const file of memberFiles) {
       await prisma.file.create({
@@ -617,6 +626,11 @@ export const updateMember = catchAsync(
       updatedData.councilFellowshipId = councilFellowshipId;
     if (memberCategoryId) updatedData.memberCategoryId = memberCategoryId;
 
+    const hasContactPersonFields =
+      Object.prototype.hasOwnProperty.call(req.body, "contactPersonFullName") ||
+      Object.prototype.hasOwnProperty.call(req.body, "contactPersonPhoneNumber") ||
+      Object.prototype.hasOwnProperty.call(req.body, "contactPersonEmail");
+
     if (contactPersonFullName && contactPersonPhoneNumber) {
       updatedData.contactPerson = {
         upsert: {
@@ -632,8 +646,8 @@ export const updateMember = catchAsync(
           },
         },
       };
-    } else if (currentMember.contactPerson) {
-      // If cleared from the UI
+    } else if (hasContactPersonFields && currentMember.contactPerson) {
+      // Cleared explicitly in request payload
       updatedData.contactPerson = {
         delete: true,
       };
@@ -701,6 +715,7 @@ export const updateMember = catchAsync(
       data: { ...updatedData },
       include: {
         boardMembers: { include: { title: true } },
+        contactPerson: true,
         type: true,
         previousType: true,
         state: true,
@@ -708,6 +723,14 @@ export const updateMember = catchAsync(
         reports: true,
       },
     });
+
+    // Auto-match missing ContactPerson from updated phone/board members unless user explicitly cleared it
+    if (!member.contactPerson && !updatedData.contactPerson?.delete) {
+      const matchResult = await autoPopulateMissingContactPersonForMember(member.id);
+      if (matchResult.contactPerson) {
+        (member as any).contactPerson = matchResult.contactPerson;
+      }
+    }
 
     const changes: Record<string, { old: any, new: any }> = {};
 
@@ -1115,6 +1138,10 @@ export const toggleBoardMemberStatus = catchAsync(
       data: { isActive: !(boardMember as any).isActive },
       include: { title: true },
     });
+
+    if ((updated as any).isActive) {
+      await autoPopulateMissingContactPersonForMember(memberId);
+    }
 
     sendSuccessResponse(res, { boardMember: updated });
   }

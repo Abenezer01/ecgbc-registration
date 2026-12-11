@@ -3,6 +3,7 @@ import prisma from "../../../config/db.config";
 import { catchAsync } from "../../../config/error.config";
 import AppError from "../../../shared/errors/app.error";
 import { sendSuccessResponse, sendSuccessResponseWithMessage } from "../../../shared/helpers/response.helper";
+import { autoPopulateMissingContactPersonForFellowship } from "../../../shared/services/contact-person-matcher.service";
 
 // Helper to get allowed fellowship IDs for the current staff
 async function getAllowedFellowshipIds(email: string): Promise<string[]> {
@@ -107,6 +108,13 @@ export const createFellowship = catchAsync(
       include: { boardMembers: true, contactPerson: true },
     });
 
+    if (!(contactPersonFullName && contactPersonPhoneNumber)) {
+      const matchResult = await autoPopulateMissingContactPersonForFellowship(fellowship.id);
+      if (matchResult.contactPerson) {
+        (fellowship as any).contactPerson = matchResult.contactPerson;
+      }
+    }
+
     const staffId = (req as any).staff?.id as string | undefined;
     if (staffId) {
       await (prisma as any).actionState.create({
@@ -181,11 +189,16 @@ export const updateFellowship = catchAsync(
     if (houseNumber) updatedData.houseNumber = houseNumber;
     if (poBoxNumber) updatedData.poBoxNumber = poBoxNumber;
 
-    // Handle contactPerson upsert/delete
+    // Handle contactPerson upsert/delete (only delete if explicitly sent & cleared)
     const currentFellowship = await prisma.councilFellowship.findUnique({
       where: { id: req.params.id },
       include: { contactPerson: true },
     });
+    const hasContactPersonFields =
+      Object.prototype.hasOwnProperty.call(req.body, "contactPersonFullName") ||
+      Object.prototype.hasOwnProperty.call(req.body, "contactPersonPhoneNumber") ||
+      Object.prototype.hasOwnProperty.call(req.body, "contactPersonEmail");
+
     if (contactPersonFullName && contactPersonPhoneNumber) {
       updatedData.contactPerson = {
         upsert: {
@@ -201,7 +214,7 @@ export const updateFellowship = catchAsync(
           },
         },
       };
-    } else if (currentFellowship?.contactPerson) {
+    } else if (hasContactPersonFields && currentFellowship?.contactPerson) {
       updatedData.contactPerson = { delete: true };
     }
 
@@ -255,6 +268,13 @@ export const updateFellowship = catchAsync(
       include: { boardMembers: { include: { title: true } }, contactPerson: true },
     });
 
+    if (!fellowship.contactPerson && !updatedData.contactPerson?.delete) {
+      const matchResult = await autoPopulateMissingContactPersonForFellowship(fellowship.id);
+      if (matchResult.contactPerson) {
+        (fellowship as any).contactPerson = matchResult.contactPerson;
+      }
+    }
+
     // Process new files if any
     const files = req.files as Express.Multer.File[];
     if (files && files.length > 0) {
@@ -273,7 +293,7 @@ export const updateFellowship = catchAsync(
       // Re-fetch to include new files
       const reFetched = await prisma.councilFellowship.findUnique({
           where: { id: fellowship.id },
-          include: { boardMembers: true, files: true }
+          include: { boardMembers: true, files: true, contactPerson: true }
       });
       return sendSuccessResponse(res, { fellowship: reFetched });
     }
@@ -299,6 +319,10 @@ export const toggleFellowshipBoardMemberStatus = catchAsync(
       data: { isActive: !(boardMember as any).isActive },
       include: { title: true },
     });
+
+    if ((updated as any).isActive) {
+      await autoPopulateMissingContactPersonForFellowship(fellowshipId);
+    }
 
     sendSuccessResponse(res, { boardMember: updated });
   }
