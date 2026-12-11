@@ -35,7 +35,8 @@ param(
     [string]$BwLimit = "",
     [switch]$SkipBuild,
     [switch]$SkipInitialSync,
-    [switch]$SkipTaskScheduler
+    [switch]$SkipTaskScheduler,
+    [switch]$SizeOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -247,6 +248,7 @@ if (-not $SkipInitialSync) {
         KeyFile           = $KeyFile
         Mode              = "Plan"
     }
+    if ($SizeOnly) { $planParams["SizeOnly"] = $true }
     & $syncScript @planParams
     if ($LASTEXITCODE -ne 0) {
         throw "Dry-run plan failed (exit code $LASTEXITCODE)."
@@ -263,6 +265,7 @@ if (-not $SkipInitialSync) {
         Mode              = "Sync"
     }
     if ($BwLimit) { $syncParams["BwLimit"] = $BwLimit }
+    if ($SizeOnly) { $syncParams["SizeOnly"] = $true }
     if ($VpsApiUrl -and $SyncApiKey) {
         $syncParams["VpsApiUrl"] = $VpsApiUrl
         $syncParams["SyncApiKey"] = $SyncApiKey

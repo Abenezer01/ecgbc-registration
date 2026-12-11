@@ -72,7 +72,10 @@ param(
 
     [string]$NodeName = $env:COMPUTERNAME,
 
-    [switch]$SkipDbRestore
+    [switch]$SkipDbRestore,
+
+    # Treat files with the same name and size as already synced (use after pre-seeding public/ locally)
+    [switch]$SizeOnly
 )
 
 $ErrorActionPreference = "Continue"
@@ -379,6 +382,7 @@ function Sync-PublicFiles {
         "--stats", "30s"
     )
     if ($BwLimit) { $args += @("--bwlimit", $BwLimit) }
+    if ($SizeOnly) { $args += "--size-only" }
     if ($DryRun) {
         $args += "--dry-run"
         & rclone @args | Out-Host
