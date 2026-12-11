@@ -71,8 +71,15 @@ export function useFeeDialogs(): FeeDialogControls {
 
   const onConfirmVerify = async (reference: string) => {
     try {
-      const res = await verifyPayment({ reference });
-      setVerificationResult(res.verification);
+      const res = await verifyPayment({
+        reference,
+        paymentMethodId:
+          selectedFee?.paymentMethod?.id ||
+          selectedFee?.report?.paymentMethod?.id ||
+          undefined,
+        excludeReportId: selectedFee?.reportId || undefined,
+      });
+      setVerificationResult(res);
       toast.success("Payment verified with bank gateway");
     } catch (err: any) {
       toast.error(

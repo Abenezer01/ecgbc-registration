@@ -56,7 +56,10 @@ export default function ReportsPage() {
 
   // Auto-verify 3 seconds after user stops typing
   useEffect(() => {
-    if (!bankReference.trim()) {
+    const trimmed = bankReference.trim();
+    const isUrl = /^https?:\/\//i.test(trimmed);
+    const isVerifiable = Boolean(trimmed) && (isUrl || (!/^crv/i.test(trimmed) && trimmed.length >= 8));
+    if (!isVerifiable) {
       setVerificationStatus("idle");
       setVerificationMsg("");
       return;
@@ -66,10 +69,9 @@ export default function ReportsPage() {
     if (debounceTimer.current) clearTimeout(debounceTimer.current);
     debounceTimer.current = setTimeout(async () => {
       try {
-        const selectedMethod = paymentMethods.find((m) => m.id === selectedMethodId);
         const result = await verifyPayment({
-          reference: bankReference.trim(),
-          suffix: selectedMethod?.value || undefined,
+          reference: trimmed,
+          paymentMethodId: selectedMethodId || undefined,
         });
         if (feePreview?.amount && Number(result.amount) !== Number(feePreview.amount)) {
           setVerificationStatus("error");
@@ -85,7 +87,7 @@ export default function ReportsPage() {
     }, 3000);
     return () => { if (debounceTimer.current) clearTimeout(debounceTimer.current); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bankReference, feePreview?.amount]);
+  }, [bankReference, selectedMethodId, feePreview?.amount]);
 
   const pendingRequests = reportRequests.filter((req) => req.reports.length === 0);
   const isLoading = reportsLoading || requestsLoading;
@@ -110,8 +112,16 @@ export default function ReportsPage() {
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     // Block if reference provided but verification hasn't passed
-    if (bankReference.trim() && verificationStatus !== "success") {
-      setError(verificationStatus === "verifying" ? "Please wait — verifying payment..." : verificationMsg || "Payment verification failed. Please correct the bank reference.");
+    const trimmedRef = bankReference.trim();
+    if (trimmedRef && verificationStatus !== "success") {
+      const isShort = !/^https?:\/\//i.test(trimmedRef) && (trimmedRef.length < 8 || /^crv/i.test(trimmedRef));
+      setError(
+        verificationStatus === "verifying"
+          ? "Please wait — verifying payment..."
+          : isShort
+            ? "Please enter a valid bank transaction reference (at least 8 characters)."
+            : verificationMsg || "Payment verification failed. Please correct the bank reference."
+      );
       return;
     }
     try {

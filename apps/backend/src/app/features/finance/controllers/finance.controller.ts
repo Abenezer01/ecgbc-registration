@@ -914,22 +914,26 @@ export const markFeePaid = catchAsync(
 /** POST /finance/verify — verify a payment via external gateway */
 export const verifyPayment = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
-    const { reference, suffix, phoneNumber } = req.body;
+    const { reference, suffix, paymentMethodId, phoneNumber, excludeReportId } = req.body;
 
-    if (!reference) {
+    if (!reference || !String(reference).trim()) {
       return next(new AppError("Reference is required for verification", 400));
     }
 
     const verificationResult = await verifyPaymentWithGateway({
-      reference,
+      reference: String(reference).trim(),
       suffix,
+      paymentMethodId,
       phoneNumber,
     });
 
     // 1. Check if transaction number is already used
     if (verificationResult.receiptNo) {
       const existingReport = await prisma.report.findFirst({
-        where: { bankReference: verificationResult.receiptNo },
+        where: {
+          bankReference: verificationResult.receiptNo,
+          ...(excludeReportId ? { NOT: { id: String(excludeReportId) } } : {}),
+        },
       });
       if (existingReport) {
         return next(new AppError(`The transaction number ${verificationResult.receiptNo} has already been used for another report.`, 400));

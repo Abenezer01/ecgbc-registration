@@ -158,13 +158,20 @@ export function useVerifyPayment() {
     mutationFn: async ({
       reference,
       suffix,
+      paymentMethodId,
       phoneNumber,
     }: {
       reference: string;
       suffix?: string;
+      paymentMethodId?: string;
       phoneNumber?: string;
     }) => {
-      const res = await api.post(`/church-portal/verify`, { reference, suffix, phoneNumber });
+      const res = await api.post(`/church-portal/verify`, {
+        reference,
+        suffix,
+        paymentMethodId,
+        phoneNumber,
+      });
       return res.data.data.verification;
     },
   });

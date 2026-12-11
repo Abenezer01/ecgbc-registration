@@ -323,7 +323,7 @@ export function ReportsTab({ member }: ReportsTabProps) {
               id="bankReference"
               value={bankReference}
               onChange={setBankReference}
-              bankSuffix={bankSuffix}
+              paymentMethodId={paymentMethodId}
             />
           </div>
           <div className="grid grid-cols-1 gap-4">
@@ -391,7 +391,9 @@ export function ReportsTab({ member }: ReportsTabProps) {
               id="bankReference-edit"
               value={bankReference}
               onChange={setBankReference}
-              bankSuffix={bankSuffix}
+              paymentMethodId={paymentMethodId}
+              initialValue={selectedReport?.bankReference || ""}
+              excludeReportId={selectedReport?.id}
             />
           </div>
           <div className="grid grid-cols-1 gap-4">

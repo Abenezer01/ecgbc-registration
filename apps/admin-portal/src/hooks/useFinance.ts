@@ -262,13 +262,23 @@ export function useVerifyPayment() {
     mutationFn: async ({
       reference,
       suffix,
+      paymentMethodId,
       phoneNumber,
+      excludeReportId,
     }: {
       reference: string;
       suffix?: string;
+      paymentMethodId?: string;
       phoneNumber?: string;
+      excludeReportId?: string;
     }) => {
-      const res = await api.post(`/finance/verify`, { reference, suffix, phoneNumber });
+      const res = await api.post(`/finance/verify`, {
+        reference,
+        suffix,
+        paymentMethodId,
+        phoneNumber,
+        excludeReportId,
+      });
       return res.data.data.verification;
     },
   });

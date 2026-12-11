@@ -11,10 +11,24 @@ interface BankReferenceFieldProps {
   value: string;
   /** Callback invoked on input change. */
   onChange: (value: string) => void;
-  /** Optional bank suffix / method identifier passed to the verification lookup. */
+  /** Selected PAYMENT_METHOD DataLookup UUID used to derive gateway verification rules. */
+  paymentMethodId?: string;
+  /** Optional explicit numeric account suffix (4-13 digits). */
   bankSuffix?: string;
+  /** Optional saved reference value on Edit modals so opening Edit does not auto-burn gateway credits. */
+  initialValue?: string;
+  /** Report ID to exclude from duplicate-reference checks when editing an existing report. */
+  excludeReportId?: string;
   /** Whether a non-empty bank reference is required on the form. Defaults to true. */
   required?: boolean;
+}
+
+/** Skip partial typing snippets and synthetic/manual CRV codes that are not gateway receipts. */
+function isVerifiableReference(trimmed: string): boolean {
+  if (!trimmed) return false;
+  if (/^https?:\/\//i.test(trimmed)) return true;
+  if (/^crv/i.test(trimmed)) return false;
+  return trimmed.length >= 8;
 }
 
 /**
@@ -25,7 +39,10 @@ export function BankReferenceField({
   id,
   value,
   onChange,
+  paymentMethodId,
   bankSuffix,
+  initialValue,
+  excludeReportId,
   required = true,
 }: BankReferenceFieldProps) {
   const { mutateAsync: verifyPayment } = useVerifyPayment();
@@ -38,10 +55,25 @@ export function BankReferenceField({
     "idle" | "verifying" | "success" | "error"
   >("idle");
   const [verificationMsg, setVerificationMsg] = useState("");
+  const [manualVerifyTarget, setManualVerifyTarget] = useState<string | null>(null);
 
   useEffect(() => {
-    const trimmed = value.trim();
-    if (!trimmed) {
+    setVerificationStatus("idle");
+    setVerificationMsg("");
+    setManualVerifyTarget(null);
+  }, [excludeReportId, initialValue]);
+
+  const trimmed = value.trim();
+  const canVerify = isVerifiableReference(trimmed);
+  const isManualVerifyActive = manualVerifyTarget !== null && manualVerifyTarget === trimmed;
+  const isUnchangedSavedValue =
+    initialValue !== undefined &&
+    initialValue.trim().length > 0 &&
+    trimmed === initialValue.trim() &&
+    !isManualVerifyActive;
+
+  useEffect(() => {
+    if (!canVerify || isUnchangedSavedValue) {
       setVerificationStatus("idle");
       setVerificationMsg("");
       return;
@@ -51,11 +83,17 @@ export function BankReferenceField({
     setVerificationStatus("verifying");
     setVerificationMsg("");
 
+    const numericSuffix =
+      bankSuffix && /^\d{4,13}$/.test(bankSuffix.trim()) ? bankSuffix.trim() : undefined;
+
+    const delayMs = isManualVerifyActive ? 0 : 1500;
     const timer = setTimeout(async () => {
       try {
         const result = await verifyPaymentRef.current({
           reference: trimmed,
-          suffix: bankSuffix || undefined,
+          paymentMethodId: paymentMethodId || undefined,
+          suffix: numericSuffix,
+          excludeReportId: excludeReportId || undefined,
         });
         if (cancelled) return;
         setVerificationStatus("success");
@@ -72,13 +110,13 @@ export function BankReferenceField({
             "Could not verify reference. Check and try again.",
         );
       }
-    }, 1500);
+    }, delayMs);
 
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [value, bankSuffix]);
+  }, [trimmed, canVerify, isUnchangedSavedValue, isManualVerifyActive, paymentMethodId, bankSuffix, excludeReportId]);
 
   return (
     <FormField id={id} label="Bank Reference #" required={required}>
@@ -86,10 +124,22 @@ export function BankReferenceField({
         id={id}
         placeholder="Bank reference code"
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => {
+          setManualVerifyTarget(null);
+          onChange(e.target.value);
+        }}
         required={required}
       />
-      {value.trim() && (
+      {trimmed && isUnchangedSavedValue && canVerify && (
+        <button
+          type="button"
+          onClick={() => setManualVerifyTarget(trimmed)}
+          className="text-xs mt-1 font-medium text-blue-600 hover:text-blue-700 hover:underline"
+        >
+          Verify saved reference
+        </button>
+      )}
+      {trimmed && !isUnchangedSavedValue && (verificationStatus !== "idle") && (
         <div
           className={`text-xs mt-1 font-medium ${
             verificationStatus === "success"

@@ -1,12 +1,116 @@
 import axios from 'axios';
 import AppError from '../../../shared/errors/app.error';
+import prisma from '../../../config/db.config';
 
 const VERIFY_API_URL = 'https://verifyapi.leulzenebe.pro/verify';
+const TELEBIRR_VALUE = 'payment_telebirr';
+const CBE_VALUE = 'payment_cbe';
 
 export interface VerifyPaymentPayload {
   reference: string;
   suffix?: string;
+  paymentMethodId?: string;
   phoneNumber?: string;
+}
+
+export interface NormalizedGatewayVerifyInput {
+  reference: string;
+  rawSuffix?: string;
+  methodValue?: string | null;
+  cbeAccountNumber?: string | null;
+  phoneNumber?: string;
+}
+
+/**
+ * Builds the external Veritas payload without ever leaking internal PAYMENT_METHOD
+ * lookup codes (e.g. `payment_telebirr`, `payment_cbe`) or passing a `suffix` on
+ * 10-character transactions (which Veritas rejects as unexpected).
+ */
+export function normalizeGatewayVerifyPayload({
+  reference,
+  rawSuffix,
+  methodValue,
+  cbeAccountNumber,
+  phoneNumber,
+}: NormalizedGatewayVerifyInput): { reference: string; suffix?: string; phoneNumber?: string } {
+  const ref = reference.trim();
+  const suffixTrimmed = typeof rawSuffix === 'string' ? rawSuffix.trim() : '';
+  const isUrl = /^https?:\/\//i.test(ref);
+  const isNumericSuffix = /^\d{4,13}$/.test(suffixTrimmed);
+  const normalizedMethod = methodValue?.trim() || null;
+
+  let resolvedSuffix: string | undefined;
+
+  if (!isUrl && ref.length !== 10 && normalizedMethod !== TELEBIRR_VALUE) {
+    if (isNumericSuffix) {
+      resolvedSuffix = suffixTrimmed;
+    } else if (
+      normalizedMethod === CBE_VALUE ||
+      (!normalizedMethod && /^FT[A-Z0-9]{10}$/i.test(ref))
+    ) {
+      const cbeDigits = (cbeAccountNumber || '').replace(/\D/g, '');
+      if (cbeDigits.length >= 8) {
+        resolvedSuffix = cbeDigits.slice(-8);
+      }
+    }
+  }
+
+  return {
+    reference: ref,
+    ...(resolvedSuffix ? { suffix: resolvedSuffix } : {}),
+    ...(phoneNumber?.trim() ? { phoneNumber: phoneNumber.trim() } : {}),
+  };
+}
+
+async function resolveGatewayVerifyPayload(payload: VerifyPaymentPayload) {
+  const ref = payload.reference.trim();
+  const rawSuffix = typeof payload.suffix === 'string' ? payload.suffix.trim() : '';
+  const rawMethodId = typeof payload.paymentMethodId === 'string' ? payload.paymentMethodId.trim() : '';
+  const isNumericSuffix = /^\d{4,13}$/.test(rawSuffix);
+  const methodCandidate = rawMethodId || (!isNumericSuffix ? rawSuffix : '');
+
+  let methodValue: string | null = null;
+  let cbeAccountNumber: string | null = null;
+
+  if (methodCandidate) {
+    const methodRecord = await prisma.dataLookup.findFirst({
+      where: {
+        type: 'PAYMENT_METHOD',
+        OR: [{ id: methodCandidate }, { value: methodCandidate }],
+      },
+      include: { paymentMethodConfigs: true },
+    });
+    if (methodRecord) {
+      methodValue = methodRecord.value;
+      if (methodRecord.value === CBE_VALUE) {
+        cbeAccountNumber = methodRecord.paymentMethodConfigs?.[0]?.accountNumber ?? null;
+      }
+    } else if (!rawMethodId && rawSuffix.startsWith('payment_')) {
+      methodValue = rawSuffix;
+    }
+  }
+
+  if (
+    !isNumericSuffix &&
+    ref.length !== 10 &&
+    !/^https?:\/\//i.test(ref) &&
+    !cbeAccountNumber &&
+    (methodValue === CBE_VALUE || (!methodValue && /^FT[A-Z0-9]{10}$/i.test(ref)))
+  ) {
+    const cbeMethod = await prisma.dataLookup.findFirst({
+      where: { type: 'PAYMENT_METHOD', value: CBE_VALUE },
+      include: { paymentMethodConfigs: { where: { isEnabled: true } } },
+    });
+    cbeAccountNumber = cbeMethod?.paymentMethodConfigs?.[0]?.accountNumber ?? null;
+  }
+
+  return normalizeGatewayVerifyPayload({
+    reference: ref,
+    rawSuffix,
+    methodValue,
+    cbeAccountNumber,
+    phoneNumber: payload.phoneNumber,
+  });
 }
 
 export const verifyPaymentWithGateway = async (payload: VerifyPaymentPayload) => {
@@ -15,10 +119,12 @@ export const verifyPaymentWithGateway = async (payload: VerifyPaymentPayload) =>
     throw new AppError("Verification API Key (PAYMENT_VERIFY_API_KEY) is not configured in the environment", 500);
   }
 
+  const gatewayPayload = await resolveGatewayVerifyPayload(payload);
+
   try {
     const response = await axios.post(
       VERIFY_API_URL,
-      payload,
+      gatewayPayload,
       {
         headers: {
           'x-api-key': apiKey,
@@ -67,23 +173,31 @@ export const verifyPaymentWithGateway = async (payload: VerifyPaymentPayload) =>
   }
 };
 
-import prisma from '../../../config/db.config';
+export const validateBankReference = async (
+  reference: string,
+  excludeReportId?: string,
+  suffix?: string,
+  paymentMethodId?: string
+) => {
+  const trimmedRef = reference.trim();
 
-export const validateBankReference = async (reference: string, excludeReportId?: string, suffix?: string) => {
-  
   // 1. Check uniqueness
   const existingReport = await prisma.report.findFirst({
-    where: { 
-      bankReference: reference, 
-      ...(excludeReportId ? { NOT: { id: excludeReportId } } : {}) 
+    where: {
+      bankReference: trimmedRef,
+      ...(excludeReportId ? { NOT: { id: excludeReportId } } : {}),
     },
   });
   if (existingReport) {
-    throw new AppError(`The transaction number ${reference} has already been used for another report.`, 400);
+    throw new AppError(`The transaction number ${trimmedRef} has already been used for another report.`, 400);
   }
 
   // 2. Gateway Verification
-  const verificationResult = await verifyPaymentWithGateway({ reference, suffix });
+  const verificationResult = await verifyPaymentWithGateway({
+    reference: trimmedRef,
+    suffix,
+    paymentMethodId,
+  });
   
   // 3. Name Match Check
   if (verificationResult.creditedPartyName) {
