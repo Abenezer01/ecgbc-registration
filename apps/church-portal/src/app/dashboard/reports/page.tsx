@@ -58,7 +58,8 @@ export default function ReportsPage() {
   useEffect(() => {
     const trimmed = bankReference.trim();
     const isUrl = /^https?:\/\//i.test(trimmed);
-    const isVerifiable = Boolean(trimmed) && (isUrl || (!/^crv/i.test(trimmed) && trimmed.length >= 8));
+    const minLen = !isUrl && /^ft/i.test(trimmed) ? 12 : 8;
+    const isVerifiable = Boolean(trimmed) && (isUrl || (!/^crv/i.test(trimmed) && trimmed.length >= minLen));
     if (!isVerifiable) {
       setVerificationStatus("idle");
       setVerificationMsg("");
@@ -114,12 +115,14 @@ export default function ReportsPage() {
     // Block if reference provided but verification hasn't passed
     const trimmedRef = bankReference.trim();
     if (trimmedRef && verificationStatus !== "success") {
-      const isShort = !/^https?:\/\//i.test(trimmedRef) && (trimmedRef.length < 8 || /^crv/i.test(trimmedRef));
+      const isUrlRef = /^https?:\/\//i.test(trimmedRef);
+      const minLenRef = /^ft/i.test(trimmedRef) ? 12 : 8;
+      const isShort = !isUrlRef && (trimmedRef.length < minLenRef || /^crv/i.test(trimmedRef));
       setError(
         verificationStatus === "verifying"
           ? "Please wait — verifying payment..."
           : isShort
-            ? "Please enter a valid bank transaction reference (at least 8 characters)."
+            ? `Please enter a valid bank transaction reference (at least ${minLenRef} characters).`
             : verificationMsg || "Payment verification failed. Please correct the bank reference."
       );
       return;

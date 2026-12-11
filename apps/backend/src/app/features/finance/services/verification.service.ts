@@ -33,9 +33,11 @@ export function normalizeGatewayVerifyPayload({
   cbeAccountNumber,
   phoneNumber,
 }: NormalizedGatewayVerifyInput): { reference: string; suffix?: string; phoneNumber?: string } {
-  const ref = reference.trim();
+  const rawRef = reference.trim();
+  const isUrl = /^https?:\/\//i.test(rawRef);
+  // CBE's receipt server rejects lowercase FT references with 404, causing Veritas to report "No PDF detected via Puppeteer."
+  const ref = isUrl ? rawRef : rawRef.toUpperCase();
   const suffixTrimmed = typeof rawSuffix === 'string' ? rawSuffix.trim() : '';
-  const isUrl = /^https?:\/\//i.test(ref);
   const isNumericSuffix = /^\d{4,13}$/.test(suffixTrimmed);
   const normalizedMethod = methodValue?.trim() || null;
 
@@ -165,9 +167,20 @@ export const verifyPaymentWithGateway = async (payload: VerifyPaymentPayload) =>
       raw,
     };
   } catch (error: any) {
+    const gatewayMsg: string =
+      error.response?.data?.message || error.response?.data?.error || "";
     console.error("[Verification API Error]", error.response?.data || error.message);
+
+    if (/no pdf detected via puppeteer/i.test(gatewayMsg)) {
+      const suffixHint = gatewayPayload.suffix ? ` (checked suffix ...${gatewayPayload.suffix})` : "";
+      throw new AppError(
+        `No CBE receipt PDF was found on the bank portal for this FT reference${suffixHint}. Verify the reference code for typos, or upload the bank receipt if it was a branch deposit or paid to another account.`,
+        error.response?.status || 400
+      );
+    }
+
     throw new AppError(
-      error.response?.data?.message || error.response?.data?.error || "Failed to verify payment with the gateway",
+      gatewayMsg || "Failed to verify payment with the gateway",
       error.response?.status || 400
     );
   }

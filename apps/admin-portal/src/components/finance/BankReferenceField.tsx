@@ -28,6 +28,7 @@ function isVerifiableReference(trimmed: string): boolean {
   if (!trimmed) return false;
   if (/^https?:\/\//i.test(trimmed)) return true;
   if (/^crv/i.test(trimmed)) return false;
+  if (/^ft/i.test(trimmed)) return trimmed.length >= 12;
   return trimmed.length >= 8;
 }
 
