@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, type HTMLAttributes } from "react";
+import { useEffect, useRef, type HTMLAttributes } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X } from "lucide-react";
 import { cn } from "../../lib/utils";
@@ -26,12 +26,25 @@ const sizeMap = {
 };
 
 export function Modal({ open, onClose, title, description, children, className, size = "md" }: ModalProps) {
-  // Close on Escape key
+  const onCloseRef = useRef(onClose);
   useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    if (open) document.addEventListener("keydown", handleKey);
-    return () => document.removeEventListener("keydown", handleKey);
-  }, [open, onClose]);
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  // Close on Escape key and lock background scroll while open
+  useEffect(() => {
+    if (!open) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCloseRef.current();
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [open]);
 
   return (
     <AnimatePresence>
@@ -54,7 +67,7 @@ export function Modal({ open, onClose, title, description, children, className, 
             exit={{ opacity: 0, scale: 0.95, y: 16 }}
             transition={{ type: "spring", stiffness: 300, damping: 25 }}
             className={cn(
-              "relative z-10 w-full rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-[#0f0f11]",
+              "relative z-10 w-full max-h-[90vh] overflow-y-auto overscroll-contain rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-[#0f0f11]",
               sizeMap[size],
               className
             )}
