@@ -3,6 +3,11 @@
 import React, { useState } from "react";
 import { FolderOpen, FileText, Download, Eye, Plus, CheckCircle2, AlertTriangle, Pencil, Check, X } from "lucide-react";
 import { Button, Modal, ModalFooter, FormField, Input, Select, RowActions, presets, UploadProgressIndicator } from "@/components/ui";
+import {
+  INITIAL_UPLOAD_SNAPSHOT,
+  finishUploadFeedback,
+  type UploadProgressSnapshot,
+} from "@/lib/upload-progress";
 import { useMemberFiles, useUploadMemberFiles, useDeleteMemberFile, useUpdateMemberFile } from "@/hooks/useMemberFiles";
 import { useAuth } from "@/hooks/useAuth";
 import { PERMISSIONS, filterAllowedFileTypes } from "@/lib/permissions";
@@ -30,7 +35,8 @@ export function DocumentsTab({ member }: DocumentsTabProps) {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadTelemetry, setUploadTelemetry] = useState<UploadProgressSnapshot | null>(null);
+  const [uploadCompleted, setUploadCompleted] = useState(false);
   const [selectedFileTypeId, setSelectedFileTypeId] = useState<string>("");
 
   // ── inline edit state ───────────────────────────────────────────────────────
@@ -68,14 +74,16 @@ export function DocumentsTab({ member }: DocumentsTabProps) {
     e.preventDefault();
     if (pendingFiles.length === 0) { setUploadError("Please select at least one file."); return; }
     if (!selectedFileTypeId) { setUploadError("Please select a document type."); return; }
-    setUploadProgress(0);
+    setUploadCompleted(false);
+    setUploadTelemetry(INITIAL_UPLOAD_SNAPSHOT);
     try {
       await uploadFiles({
         memberId,
         files: pendingFiles,
         fileTypeId: selectedFileTypeId,
-        onProgress: setUploadProgress,
+        onProgress: setUploadTelemetry,
       });
+      await finishUploadFeedback(true, setUploadCompleted);
       setUploadOpen(false);
       setPendingFiles([]);
       setSelectedFileTypeId("");
@@ -83,7 +91,8 @@ export function DocumentsTab({ member }: DocumentsTabProps) {
     } catch (err: any) {
       setUploadError(err.response?.data?.message || "Failed to upload files.");
     } finally {
-      setUploadProgress(null);
+      setUploadTelemetry(null);
+      setUploadCompleted(false);
     }
   };
 
@@ -374,12 +383,20 @@ export function DocumentsTab({ member }: DocumentsTabProps) {
           )}
           <UploadProgressIndicator
             isUploading={uploading}
-            progress={uploadProgress}
+            isCompleted={uploadCompleted}
+            telemetry={uploadTelemetry}
             fileCount={pendingFiles.length}
+            finalizingLabel="Saving documents..."
           />
           <ModalFooter>
-            <Button type="button" variant="outline" onClick={() => setUploadOpen(false)}>Cancel</Button>
-            <Button type="submit" disabled={uploading}>{uploading ? "Uploading..." : "Upload Files"}</Button>
+            <Button type="button" variant="outline" onClick={() => setUploadOpen(false)} disabled={uploading}>Cancel</Button>
+            <Button type="submit" disabled={uploading}>
+              {uploading
+                ? uploadTelemetry && uploadTelemetry.percent < 100
+                  ? `Uploading (${uploadTelemetry.percent}%)...`
+                  : "Saving..."
+                : "Upload Files"}
+            </Button>
           </ModalFooter>
         </form>
       </Modal>

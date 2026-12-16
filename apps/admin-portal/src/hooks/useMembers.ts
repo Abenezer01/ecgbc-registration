@@ -4,6 +4,7 @@ import api from "@/lib/api";
 import type { Member } from "../types";
 import { buildQueryString } from "../lib/query-builder";
 import { extractData, extractPaginatedData } from "../lib/response-parser";
+import { createUploadProgressHandler, type UploadProgressSnapshot } from "../lib/upload-progress";
 
 export type { Member };
 
@@ -97,7 +98,7 @@ export function useCreateMember() {
       newMember: any;
       files: File[];
       fileCategories?: Record<number, string>;
-      onProgress?: (percent: number) => void;
+      onProgress?: (snapshot: UploadProgressSnapshot) => void;
     }) => {
       const formData = new FormData();
       Object.keys(newMember).forEach((key) => {
@@ -127,11 +128,7 @@ export function useCreateMember() {
       });
 
       const res = await post(`/members`, formData, {
-        onUploadProgress: (event: any) => {
-          if (onProgress && event?.total) {
-            onProgress(Math.min(100, Math.round((event.loaded * 100) / event.total)));
-          }
-        },
+        onUploadProgress: createUploadProgressHandler(onProgress),
       });
       const data = extractData(res);
       return (data as any).member;

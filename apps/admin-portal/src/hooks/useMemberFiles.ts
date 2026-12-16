@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "../lib/api";
 import { extractData, extractPaginatedData } from "../lib/response-parser";
+import { createUploadProgressHandler, type UploadProgressSnapshot } from "../lib/upload-progress";
 
 export interface MemberFile {
   id: string;
@@ -75,7 +76,7 @@ export function useUploadMemberFiles() {
       fileTypeId?: string;
       /** Per-file category IDs — index-aligned with `files` array */
       fileCategoryIds?: string[];
-      onProgress?: (percent: number) => void;
+      onProgress?: (snapshot: UploadProgressSnapshot) => void;
     }) => {
       const formData = new FormData();
       formData.append("member", memberId);
@@ -93,11 +94,7 @@ export function useUploadMemberFiles() {
       files.forEach((file) => formData.append("memberFiles", file));
 
       const res = await api.post(`/files/member/bulk-upload`, formData, {
-        onUploadProgress: (event) => {
-          if (onProgress && event.total) {
-            onProgress(Math.min(100, Math.round((event.loaded * 100) / event.total)));
-          }
-        },
+        onUploadProgress: createUploadProgressHandler(onProgress),
       });
       const data = extractData(res);
       return (data as any).files;
@@ -119,6 +116,7 @@ export function useUpdateMemberFile() {
       categoryId,
       expiryDate,
       newFile,
+      onProgress,
     }: {
       fileId: string;
       memberId: string;
@@ -127,6 +125,7 @@ export function useUpdateMemberFile() {
       expiryDate?: string | null;
       /** Optional replacement file binary */
       newFile?: File | null;
+      onProgress?: (snapshot: UploadProgressSnapshot) => void;
     }) => {
       // Always use FormData so we can optionally attach a file
       const formData = new FormData();
@@ -137,6 +136,7 @@ export function useUpdateMemberFile() {
 
       const res = await api.patch(`/files/${fileId}`, formData, {
         headers: { "Content-Type": "multipart/form-data" },
+        onUploadProgress: createUploadProgressHandler(onProgress),
       });
       const data = extractData(res);
       return (data as any).file;

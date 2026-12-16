@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "../lib/api";
 import { extractData, extractPaginatedData } from "../lib/response-parser";
+import { createUploadProgressHandler, type UploadProgressSnapshot } from "../lib/upload-progress";
 
 export interface Report {
   id: string;
@@ -74,6 +75,7 @@ export function useCreateMemberReport() {
       report,
       receipt,
       reportRequestId,
+      onProgress,
     }: {
       memberId: string;
       year: number;
@@ -86,6 +88,7 @@ export function useCreateMemberReport() {
       report?: File;
       receipt?: File;
       reportRequestId?: string;
+      onProgress?: (snapshot: UploadProgressSnapshot) => void;
     }) => {
       const formData = new FormData();
       formData.append("member", memberId);
@@ -109,6 +112,7 @@ export function useCreateMemberReport() {
 
       const res = await api.post(`/reports/member`, formData, {
         headers: { "Content-Type": "multipart/form-data" },
+        onUploadProgress: createUploadProgressHandler(onProgress),
       });
       const data = extractData(res);
       return (data as any).report;
@@ -133,6 +137,7 @@ export function useUpdateMemberReport() {
       paymentMethodId,
       report,
       receipt,
+      onProgress,
     }: {
       reportId: string;
       memberId: string;
@@ -144,6 +149,7 @@ export function useUpdateMemberReport() {
       paymentMethodId?: string;
       report?: File;
       receipt?: File | "remove";
+      onProgress?: (snapshot: UploadProgressSnapshot) => void;
     }) => {
       const formData = new FormData();
       formData.append("reportId", reportId);
@@ -169,6 +175,7 @@ export function useUpdateMemberReport() {
 
       const res = await api.patch(`/reports/member`, formData, {
         headers: { "Content-Type": "multipart/form-data" },
+        onUploadProgress: createUploadProgressHandler(onProgress),
       });
       const data = extractData(res);
       return (data as any).report;

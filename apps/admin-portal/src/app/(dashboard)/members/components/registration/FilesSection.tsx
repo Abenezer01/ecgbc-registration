@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { UploadCloud, FileText, X, AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
 import { Select, UploadProgressIndicator } from "@/components/ui";
+import type { UploadProgressSnapshot } from "@/lib/upload-progress";
 import { DataLookup } from "./types";
 import { ACCEPTED_TYPES, MAX_FILES, MAX_PER_FILE_SIZE_MB, MAX_TOTAL_SIZE_MB } from "@/lib/validation/member-registration.schema";
 
@@ -19,7 +20,9 @@ interface FilesSectionProps {
   handleCategoryChange: (idx: number, catId: string) => void;
   handleRemoveFile: (idx: number) => void;
   isUploading?: boolean;
+  isUploadCompleted?: boolean;
   uploadProgress?: number | null;
+  uploadTelemetry?: UploadProgressSnapshot | null;
 }
 
 export function FilesSection({
@@ -36,10 +39,13 @@ export function FilesSection({
   handleCategoryChange,
   handleRemoveFile,
   isUploading = false,
+  isUploadCompleted = false,
   uploadProgress = null,
+  uploadTelemetry = null,
 }: FilesSectionProps) {
   const [isDragging, setIsDragging] = useState(false);
-  const pct = typeof uploadProgress === "number" ? Math.max(0, Math.min(100, Math.round(uploadProgress))) : 0;
+  const rawPct = typeof uploadTelemetry?.percent === "number" ? uploadTelemetry.percent : uploadProgress;
+  const pct = typeof rawPct === "number" ? Math.max(0, Math.min(100, Math.round(rawPct))) : 0;
 
   return (
     <div className="bg-zinc-50 dark:bg-zinc-900/50 p-4 rounded-xl border border-zinc-200/60 dark:border-zinc-800/80 space-y-4">
@@ -136,8 +142,11 @@ export function FilesSection({
       {/* Live animated upload banner */}
       <UploadProgressIndicator
         isUploading={isUploading}
+        isCompleted={isUploadCompleted}
         progress={uploadProgress}
+        telemetry={uploadTelemetry}
         fileCount={files.length}
+        finalizingLabel="Registering member..."
       />
 
       {/* File list */}
@@ -183,13 +192,13 @@ export function FilesSection({
                     </div>
                     {isUploading ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 shrink-0">
-                        {pct >= 100 ? (
+                        {isUploadCompleted || pct >= 100 ? (
                           <>
-                            <CheckCircle2 className="h-3 w-3 text-emerald-500" /> Sent
+                            <CheckCircle2 className="h-3 w-3 text-emerald-500" /> {isUploadCompleted ? "Done" : "Sent"}
                           </>
                         ) : (
                           <>
-                            <Loader2 className="h-3 w-3 animate-spin" /> Uploading
+                            <Loader2 className="h-3 w-3 animate-spin" /> {pct}%
                           </>
                         )}
                       </span>

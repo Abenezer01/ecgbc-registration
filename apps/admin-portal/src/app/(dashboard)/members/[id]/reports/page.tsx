@@ -3,7 +3,8 @@
 import React, { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { FileText, Plus, User, FolderOpen, Users, ShieldAlert, DollarSign, History, GitFork } from "lucide-react";
-import { Badge, DataTable, Button, DateInput, Modal, ModalFooter, FormField, RowActions, presets, Input } from "@/components/ui";
+import { Badge, DataTable, Button, DateInput, Modal, ModalFooter, FormField, RowActions, presets, Input, Select, UploadProgressIndicator } from "@/components/ui";
+import { INITIAL_UPLOAD_SNAPSHOT, finishUploadFeedback, type UploadProgressSnapshot } from "@/lib/upload-progress";
 import { useMemberReports, useCreateMemberReport, useUpdateMemberReport, useDeleteMemberReport } from "@/hooks/useMemberReports";
 import { useReportRequests } from "@/hooks/useReportRequests";
 import { useAuth } from "@/hooks/useAuth";
@@ -18,7 +19,6 @@ import { BankReferenceField } from "@/components/finance/BankReferenceField";
 import { BankSelectField, BankReceiptField } from "@/components/finance/ReportPaymentFields";
 import { GenerateFeeDialog } from "@/components/finance/GenerateFeeDialog";
 import { FeeStatusBadge } from "@/components/finance/FeeStatusBadge";
-import { Select } from "@/components/ui";
 
 export default function ReportsPage() {
   const { id } = useParams() as { id: string };
@@ -45,6 +45,8 @@ export default function ReportsPage() {
   const [reportFile, setReportFile] = useState<File | null>(null);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [removeBankReceipt, setRemoveBankReceipt] = useState(false);
+  const [uploadTelemetry, setUploadTelemetry] = useState<UploadProgressSnapshot | null>(null);
+  const [uploadCompleted, setUploadCompleted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Report Requests (active only)
@@ -108,6 +110,9 @@ export default function ReportsPage() {
       setError("Bank Reference is required.");
       return;
     }
+    const fileCount = (reportFile ? 1 : 0) + (receiptFile ? 1 : 0);
+    setUploadCompleted(false);
+    setUploadTelemetry(fileCount > 0 ? INITIAL_UPLOAD_SNAPSHOT : null);
     try {
       await createReport({
         memberId,
@@ -120,12 +125,17 @@ export default function ReportsPage() {
         remark: remark || undefined,
         report: reportFile || undefined,
         receipt: receiptFile || undefined,
+        onProgress: setUploadTelemetry,
       });
+      await finishUploadFeedback(fileCount > 0, setUploadCompleted);
       setAddOpen(false);
       resetForm();
       refetch();
     } catch (err: any) {
       setError(err.response?.data?.message || "Failed to create report.");
+    } finally {
+      setUploadTelemetry(null);
+      setUploadCompleted(false);
     }
   };
 
@@ -137,6 +147,9 @@ export default function ReportsPage() {
       setError("Bank Reference is required.");
       return;
     }
+    const fileCount = (reportFile ? 1 : 0) + (receiptFile ? 1 : 0);
+    setUploadCompleted(false);
+    setUploadTelemetry(fileCount > 0 ? INITIAL_UPLOAD_SNAPSHOT : null);
     try {
       await updateReport({
         reportId: selectedReport.id,
@@ -148,13 +161,18 @@ export default function ReportsPage() {
         remark: remark || undefined,
         report: reportFile || undefined,
         receipt: receiptFile ? receiptFile : removeBankReceipt ? "remove" : undefined,
+        onProgress: setUploadTelemetry,
       });
+      await finishUploadFeedback(fileCount > 0, setUploadCompleted);
       setEditOpen(false);
       setSelectedReport(null);
       resetForm();
       refetch();
     } catch (err: any) {
       setError(err.response?.data?.message || "Failed to update report.");
+    } finally {
+      setUploadTelemetry(null);
+      setUploadCompleted(false);
     }
   };
 
@@ -504,9 +522,22 @@ export default function ReportsPage() {
                 onFileChange={setReceiptFile}
               />
             </div>
+            <UploadProgressIndicator
+              isUploading={creating}
+              isCompleted={uploadCompleted}
+              telemetry={uploadTelemetry}
+              fileCount={(reportFile ? 1 : 0) + (receiptFile ? 1 : 0)}
+              finalizingLabel="Saving annual report..."
+            />
             <ModalFooter>
-              <Button type="button" variant="outline" onClick={() => { setAddOpen(false); resetForm(); }}>Cancel</Button>
-              <Button type="submit" disabled={creating}>{creating ? "Saving..." : "Save Report"}</Button>
+              <Button type="button" variant="outline" onClick={() => { setAddOpen(false); resetForm(); }} disabled={creating || uploadCompleted}>Cancel</Button>
+              <Button type="submit" disabled={creating || uploadCompleted}>
+                {creating && (reportFile || receiptFile) && (uploadTelemetry?.percent ?? 0) < 100
+                  ? `Uploading (${uploadTelemetry?.percent ?? 0}%)...`
+                  : creating
+                    ? "Saving..."
+                    : "Save Report"}
+              </Button>
             </ModalFooter>
           </form>
         </Modal>
@@ -589,9 +620,22 @@ export default function ReportsPage() {
               }
             />
           </div>
+          <UploadProgressIndicator
+            isUploading={updating}
+            isCompleted={uploadCompleted}
+            telemetry={uploadTelemetry}
+            fileCount={(reportFile ? 1 : 0) + (receiptFile ? 1 : 0)}
+            finalizingLabel="Updating annual report..."
+          />
           <ModalFooter>
-            <Button type="button" variant="outline" onClick={() => { setEditOpen(false); resetForm(); }}>Cancel</Button>
-            <Button type="submit" disabled={updating}>{updating ? "Updating..." : "Update Report"}</Button>
+            <Button type="button" variant="outline" onClick={() => { setEditOpen(false); resetForm(); }} disabled={updating || uploadCompleted}>Cancel</Button>
+            <Button type="submit" disabled={updating || uploadCompleted}>
+              {updating && (reportFile || receiptFile) && (uploadTelemetry?.percent ?? 0) < 100
+                ? `Uploading (${uploadTelemetry?.percent ?? 0}%)...`
+                : updating
+                  ? "Updating..."
+                  : "Update Report"}
+            </Button>
           </ModalFooter>
         </form>
       </Modal>

@@ -10,6 +10,11 @@ import {
 } from "lucide-react";
 import { Button, Modal, ModalFooter, FormField, Input, Select, Drawer, RowActions, presets, UploadProgressIndicator } from "@/components/ui";
 import {
+  INITIAL_UPLOAD_SNAPSHOT,
+  finishUploadFeedback,
+  type UploadProgressSnapshot,
+} from "@/lib/upload-progress";
+import {
   useMemberFiles,
   useUploadMemberFiles,
   useDeleteMemberFile,
@@ -59,7 +64,10 @@ export default function DocumentsPage() {
   const [uploadOpen, setUploadOpen]           = useState(false);
   const [pendingFiles, setPendingFiles]       = useState<File[]>([]);
   const [uploadError, setUploadError]         = useState<string | null>(null);
-  const [uploadProgress, setUploadProgress]   = useState<number | null>(null);
+  const [uploadTelemetry, setUploadTelemetry] = useState<UploadProgressSnapshot | null>(null);
+  const [uploadCompleted, setUploadCompleted] = useState(false);
+  const [editUploadTelemetry, setEditUploadTelemetry] = useState<UploadProgressSnapshot | null>(null);
+  const [editUploadCompleted, setEditUploadCompleted] = useState(false);
   const [selectedFileTypeId, setSelectedFileTypeId] = useState("");
 
   // ── inline-edit state ────────────────────────────────────────────────────────
@@ -101,14 +109,16 @@ export default function DocumentsPage() {
     e.preventDefault();
     if (pendingFiles.length === 0)  { setUploadError("Please select at least one file."); return; }
     if (!selectedFileTypeId)        { setUploadError("Please select a document type.");   return; }
-    setUploadProgress(0);
+    setUploadCompleted(false);
+    setUploadTelemetry(INITIAL_UPLOAD_SNAPSHOT);
     try {
       await uploadFiles({
         memberId,
         files: pendingFiles,
         fileTypeId: selectedFileTypeId,
-        onProgress: setUploadProgress,
+        onProgress: setUploadTelemetry,
       });
+      await finishUploadFeedback(true, setUploadCompleted);
       setUploadOpen(false);
       setPendingFiles([]);
       setSelectedFileTypeId("");
@@ -116,7 +126,8 @@ export default function DocumentsPage() {
     } catch (err: any) {
       setUploadError(err.response?.data?.message || "Failed to upload files.");
     } finally {
-      setUploadProgress(null);
+      setUploadTelemetry(null);
+      setUploadCompleted(false);
     }
   };
 
@@ -134,6 +145,9 @@ export default function DocumentsPage() {
   const handleEditSave = async () => {
     if (!editingFile) return;
     if (!editingFile.fileName.trim()) { setEditError("File name is required."); return; }
+    const hasReplacement = Boolean(editingFile.newFile);
+    setEditUploadCompleted(false);
+    setEditUploadTelemetry(hasReplacement ? INITIAL_UPLOAD_SNAPSHOT : null);
     try {
       await updateFile({
         fileId:     editingFile.id,
@@ -141,10 +155,15 @@ export default function DocumentsPage() {
         fileName:   editingFile.fileName.trim(),
         categoryId: editingFile.categoryId || null,
         newFile:    editingFile.newFile,
+        onProgress: hasReplacement ? setEditUploadTelemetry : undefined,
       });
+      await finishUploadFeedback(hasReplacement, setEditUploadCompleted);
       setEditingFile(null);
     } catch (err: any) {
       setEditError(err.response?.data?.message || "Failed to update file.");
+    } finally {
+      setEditUploadTelemetry(null);
+      setEditUploadCompleted(false);
     }
   };
 
@@ -415,12 +434,20 @@ export default function DocumentsPage() {
           )}
           <UploadProgressIndicator
             isUploading={uploading}
-            progress={uploadProgress}
+            isCompleted={uploadCompleted}
+            telemetry={uploadTelemetry}
             fileCount={pendingFiles.length}
+            finalizingLabel="Saving documents..."
           />
           <ModalFooter>
-            <Button type="button" variant="outline" onClick={() => setUploadOpen(false)}>Cancel</Button>
-            <Button type="submit" disabled={uploading}>{uploading ? "Uploading..." : "Upload Files"}</Button>
+            <Button type="button" variant="outline" onClick={() => setUploadOpen(false)} disabled={uploading}>Cancel</Button>
+            <Button type="submit" disabled={uploading}>
+              {uploading
+                ? uploadTelemetry && uploadTelemetry.percent < 100
+                  ? `Uploading (${uploadTelemetry.percent}%)...`
+                  : "Saving..."
+                : "Upload Files"}
+            </Button>
           </ModalFooter>
         </form>
       </Modal>
@@ -508,7 +535,11 @@ export default function DocumentsPage() {
               Cancel
             </Button>
             <Button type="submit" form="edit-file-form" disabled={updatingFile}>
-              {updatingFile ? "Saving..." : "Save Changes"}
+              {updatingFile
+                ? editUploadTelemetry && editUploadTelemetry.percent < 100
+                  ? `Uploading (${editUploadTelemetry.percent}%)...`
+                  : "Saving..."
+                : "Save Changes"}
             </Button>
           </>
         }
@@ -600,6 +631,15 @@ export default function DocumentsPage() {
                 )}
               </div>
             </FormField>
+            {editingFile.newFile && (
+              <UploadProgressIndicator
+                isUploading={updatingFile}
+                isCompleted={editUploadCompleted}
+                telemetry={editUploadTelemetry}
+                fileCount={1}
+                finalizingLabel="Replacing document..."
+              />
+            )}
           </form>
         )}
       </Drawer>

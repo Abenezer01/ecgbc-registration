@@ -2,7 +2,12 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { FileText, Plus, Eye, FileDown, Clock, CheckCircle2, AlertCircle, Banknote, Receipt } from "lucide-react";
-import { DataTable, Button, Modal, ModalFooter, FormField, Input, Select } from "@/components/ui";
+import { DataTable, Button, Modal, ModalFooter, FormField, Input, Select, UploadProgressIndicator } from "@/components/ui";
+import {
+  INITIAL_UPLOAD_SNAPSHOT,
+  finishUploadFeedback,
+  type UploadProgressSnapshot,
+} from "@/lib/upload-progress";
 import {
   usePortalReports,
   usePortalReportRequests,
@@ -31,6 +36,8 @@ export default function ReportsPage() {
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [selectedMethodId, setSelectedMethodId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [uploadTelemetry, setUploadTelemetry] = useState<UploadProgressSnapshot | null>(null);
+  const [uploadCompleted, setUploadCompleted] = useState(false);
 
   const [viewerOpen, setViewerOpen] = useState(false);
   const [viewerUrl, setViewerUrl] = useState<string | null>(null);
@@ -100,6 +107,8 @@ export default function ReportsPage() {
     setReceiptFile(null);
     setSelectedMethodId(null);
     setError(null);
+    setUploadTelemetry(null);
+    setUploadCompleted(false);
     setVerificationStatus("idle");
     setVerificationMsg("");
   };
@@ -127,6 +136,10 @@ export default function ReportsPage() {
       );
       return;
     }
+    const hasFiles = Boolean(reportFile || receiptFile);
+    setError(null);
+    setUploadCompleted(false);
+    setUploadTelemetry(hasFiles ? INITIAL_UPLOAD_SNAPSHOT : null);
     try {
       await createReport({
         year: linkedRequest?.year ?? new Date().getFullYear(),
@@ -136,11 +149,16 @@ export default function ReportsPage() {
         report: reportFile || undefined,
         receipt: receiptFile || undefined,
         reportRequestId: linkedRequest?.id,
+        onProgress: hasFiles ? setUploadTelemetry : undefined,
       });
+      await finishUploadFeedback(hasFiles, setUploadCompleted);
       setAddOpen(false);
       resetForm();
     } catch (err: any) {
       setError(err.response?.data?.message || "Failed to submit report.");
+    } finally {
+      setUploadTelemetry(null);
+      setUploadCompleted(false);
     }
   };
 
@@ -603,12 +621,28 @@ export default function ReportsPage() {
             </div>
           )}
 
+          <UploadProgressIndicator
+            isUploading={creating}
+            isCompleted={uploadCompleted}
+            telemetry={uploadTelemetry}
+            fileCount={(reportFile ? 1 : 0) + (receiptFile ? 1 : 0)}
+            finalizingLabel="Submitting annual report..."
+          />
+
           <ModalFooter>
-            <Button type="button" variant="ghost" onClick={() => setAddOpen(false)}>
+            <Button type="button" variant="ghost" onClick={() => setAddOpen(false)} disabled={creating}>
               Cancel
             </Button>
             <Button type="submit" disabled={creating || verificationStatus === "verifying"} className="bg-indigo-600 hover:bg-indigo-700 text-white">
-              {verificationStatus === "verifying" ? "Verifying..." : creating ? "Submitting..." : "Submit Report"}
+              {verificationStatus === "verifying"
+                ? "Verifying..."
+                : creating
+                  ? uploadCompleted
+                    ? "Submitted!"
+                    : (reportFile || receiptFile) && uploadTelemetry && uploadTelemetry.percent < 100
+                      ? `Uploading (${uploadTelemetry.percent}%)...`
+                      : "Submitting..."
+                  : "Submit Report"}
             </Button>
           </ModalFooter>
         </form>

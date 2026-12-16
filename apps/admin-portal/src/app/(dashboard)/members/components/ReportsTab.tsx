@@ -2,7 +2,8 @@
 
 import React, { useState } from "react";
 import { FileText, Plus } from "lucide-react";
-import { Badge, DataTable, Button, DateInput, Modal, ModalFooter, FormField, Input, RowActions, presets } from "@/components/ui";
+import { Badge, DataTable, Button, DateInput, Modal, ModalFooter, FormField, Input, RowActions, presets, UploadProgressIndicator } from "@/components/ui";
+import { INITIAL_UPLOAD_SNAPSHOT, finishUploadFeedback, type UploadProgressSnapshot } from "@/lib/upload-progress";
 import { useMemberReports, useCreateMemberReport, useUpdateMemberReport, useDeleteMemberReport } from "@/hooks/useMemberReports";
 import { usePaymentMethods } from "@/hooks/useFinance";
 import { BankReferenceField } from "@/components/finance/BankReferenceField";
@@ -36,6 +37,8 @@ export function ReportsTab({ member }: ReportsTabProps) {
   const [reportFile, setReportFile] = useState<File | null>(null);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [removeBankReceipt, setRemoveBankReceipt] = useState(false);
+  const [uploadTelemetry, setUploadTelemetry] = useState<UploadProgressSnapshot | null>(null);
+  const [uploadCompleted, setUploadCompleted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // File Viewer & CRV Receipt states
@@ -77,6 +80,9 @@ export function ReportsTab({ member }: ReportsTabProps) {
       setError("Bank Reference is required.");
       return;
     }
+    const fileCount = (reportFile ? 1 : 0) + (receiptFile ? 1 : 0);
+    setUploadCompleted(false);
+    setUploadTelemetry(fileCount > 0 ? INITIAL_UPLOAD_SNAPSHOT : null);
     try {
       await createReport({
         memberId,
@@ -88,12 +94,17 @@ export function ReportsTab({ member }: ReportsTabProps) {
         remark: remark || undefined,
         report: reportFile || undefined,
         receipt: receiptFile || undefined,
+        onProgress: setUploadTelemetry,
       });
+      await finishUploadFeedback(fileCount > 0, setUploadCompleted);
       setAddOpen(false);
       resetForm();
       refetch();
     } catch (err: any) {
       setError(err.response?.data?.message || "Failed to create report.");
+    } finally {
+      setUploadTelemetry(null);
+      setUploadCompleted(false);
     }
   };
 
@@ -105,6 +116,9 @@ export function ReportsTab({ member }: ReportsTabProps) {
       setError("Bank Reference is required.");
       return;
     }
+    const fileCount = (reportFile ? 1 : 0) + (receiptFile ? 1 : 0);
+    setUploadCompleted(false);
+    setUploadTelemetry(fileCount > 0 ? INITIAL_UPLOAD_SNAPSHOT : null);
     try {
       await updateReport({
         reportId: selectedReport.id,
@@ -116,13 +130,18 @@ export function ReportsTab({ member }: ReportsTabProps) {
         remark: remark || undefined,
         report: reportFile || undefined,
         receipt: receiptFile ? receiptFile : removeBankReceipt ? "remove" : undefined,
+        onProgress: setUploadTelemetry,
       });
+      await finishUploadFeedback(fileCount > 0, setUploadCompleted);
       setEditOpen(false);
       setSelectedReport(null);
       resetForm();
       refetch();
     } catch (err: any) {
       setError(err.response?.data?.message || "Failed to update report.");
+    } finally {
+      setUploadTelemetry(null);
+      setUploadCompleted(false);
     }
   };
 
@@ -350,9 +369,22 @@ export function ReportsTab({ member }: ReportsTabProps) {
               onFileChange={setReceiptFile}
             />
           </div>
+          <UploadProgressIndicator
+            isUploading={creating}
+            isCompleted={uploadCompleted}
+            telemetry={uploadTelemetry}
+            fileCount={(reportFile ? 1 : 0) + (receiptFile ? 1 : 0)}
+            finalizingLabel="Saving annual report..."
+          />
           <ModalFooter>
-            <Button type="button" variant="outline" onClick={() => { setAddOpen(false); resetForm(); }}>Cancel</Button>
-            <Button type="submit" disabled={creating}>{creating ? "Saving..." : "Save Report"}</Button>
+            <Button type="button" variant="outline" onClick={() => { setAddOpen(false); resetForm(); }} disabled={creating || uploadCompleted}>Cancel</Button>
+            <Button type="submit" disabled={creating || uploadCompleted}>
+              {creating && (reportFile || receiptFile) && (uploadTelemetry?.percent ?? 0) < 100
+                ? `Uploading (${uploadTelemetry?.percent ?? 0}%)...`
+                : creating
+                  ? "Saving..."
+                  : "Save Report"}
+            </Button>
           </ModalFooter>
         </form>
       </Modal>
@@ -435,9 +467,22 @@ export function ReportsTab({ member }: ReportsTabProps) {
               }
             />
           </div>
+          <UploadProgressIndicator
+            isUploading={updating}
+            isCompleted={uploadCompleted}
+            telemetry={uploadTelemetry}
+            fileCount={(reportFile ? 1 : 0) + (receiptFile ? 1 : 0)}
+            finalizingLabel="Updating annual report..."
+          />
           <ModalFooter>
-            <Button type="button" variant="outline" onClick={() => { setEditOpen(false); resetForm(); }}>Cancel</Button>
-            <Button type="submit" disabled={updating}>{updating ? "Updating..." : "Update Report"}</Button>
+            <Button type="button" variant="outline" onClick={() => { setEditOpen(false); resetForm(); }} disabled={updating || uploadCompleted}>Cancel</Button>
+            <Button type="submit" disabled={updating || uploadCompleted}>
+              {updating && (reportFile || receiptFile) && (uploadTelemetry?.percent ?? 0) < 100
+                ? `Uploading (${uploadTelemetry?.percent ?? 0}%)...`
+                : updating
+                  ? "Updating..."
+                  : "Update Report"}
+            </Button>
           </ModalFooter>
         </form>
       </Modal>

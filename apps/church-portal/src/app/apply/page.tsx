@@ -8,6 +8,13 @@ import { Toaster, toast } from "react-hot-toast";
 import axios from "axios";
 import { clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
+import { UploadProgressIndicator } from "@/components/ui";
+import {
+  INITIAL_UPLOAD_SNAPSHOT,
+  createUploadProgressHandler,
+  finishUploadFeedback,
+  type UploadProgressSnapshot,
+} from "@/lib/upload-progress";
 
 // Standalone public axios — no auth interceptors, no localStorage access
 const publicApi = axios.create({
@@ -101,7 +108,8 @@ export default function ApplyPage() {
   const [documentTypes, setDocumentTypes] = useState<DataLookup[]>([]);
   const [fileErrors, setFileErrors] = useState<string[]>([]);
   const [perFileErrors, setPerFileErrors] = useState<Record<number, string>>({});
-  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadTelemetry, setUploadTelemetry] = useState<UploadProgressSnapshot | null>(null);
+  const [uploadCompleted, setUploadCompleted] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
 
   const runValidation = (newFiles: File[], newCategories: Record<number, string>, docTypes: DataLookup[]) => {
@@ -235,7 +243,9 @@ export default function ApplyPage() {
       return;
     }
 
-    setUploadProgress(files.length > 0 ? 0 : null);
+    const hasFiles = files.length > 0;
+    setUploadCompleted(false);
+    setUploadTelemetry(hasFiles ? INITIAL_UPLOAD_SNAPSHOT : null);
     try {
       const payload = new FormData();
       Object.entries(formData).forEach(([key, value]) => {
@@ -251,18 +261,18 @@ export default function ApplyPage() {
 
       await publicApi.post("/registration-requests/public/apply", payload, {
         headers: { "Content-Type": "multipart/form-data" },
-        onUploadProgress: (event) => {
-          if (event.total) {
-            setUploadProgress(Math.min(100, Math.round((event.loaded * 100) / event.total)));
-          }
-        },
+        onUploadProgress: hasFiles
+          ? createUploadProgressHandler(setUploadTelemetry)
+          : undefined,
       });
+      await finishUploadFeedback(hasFiles, setUploadCompleted);
       setStep(4); // Success step
     } catch (error: any) {
       toast.error(error.response?.data?.message || "Failed to submit application");
     } finally {
       setIsLoading(false);
-      setUploadProgress(null);
+      setUploadTelemetry(null);
+      setUploadCompleted(false);
     }
   };
 
@@ -560,64 +570,14 @@ export default function ApplyPage() {
                         </div>
 
                         {/* Upload animation & progress */}
-                        <AnimatePresence>
-                          {isLoading && (
-                            <motion.div
-                              initial={{ opacity: 0, y: 6 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              exit={{ opacity: 0, y: -4 }}
-                              className="rounded-xl border border-amber-200 bg-amber-50/80 dark:border-amber-900/60 dark:bg-amber-950/30 p-3.5 text-amber-900 dark:text-amber-100 space-y-2.5"
-                            >
-                              <div className="flex items-center justify-between gap-3">
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  {files.length === 0 || (uploadProgress ?? 0) >= 100 ? (
-                                    <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-600 dark:text-amber-400" />
-                                  ) : (
-                                    <motion.div
-                                      animate={{ y: [0, -3, 0] }}
-                                      transition={{ repeat: Infinity, duration: 1.1, ease: "easeInOut" }}
-                                    >
-                                      <UploadCloud className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                                    </motion.div>
-                                  )}
-                                  <div className="min-w-0">
-                                    <p className="text-sm font-semibold truncate">
-                                      {files.length > 0 && (uploadProgress ?? 0) < 100
-                                        ? `Uploading ${files.length} ${files.length === 1 ? "file" : "files"}...`
-                                        : "Finalizing application..."}
-                                    </p>
-                                    <p className="text-xs text-amber-700/80 dark:text-amber-300/80">
-                                      {files.length > 0 && (uploadProgress ?? 0) < 100
-                                        ? "Please wait while your documents are transferred."
-                                        : "Saving registration details and uploaded files."}
-                                    </p>
-                                  </div>
-                                </div>
-                                {files.length > 0 && (
-                                  <span className="shrink-0 rounded-full bg-amber-100 dark:bg-amber-900/60 px-2.5 py-0.5 text-xs font-bold tabular-nums text-amber-800 dark:text-amber-200">
-                                    {uploadProgress ?? 0}%
-                                  </span>
-                                )}
-                              </div>
-                              <div className="relative h-2 w-full overflow-hidden rounded-full bg-amber-200/80 dark:bg-amber-900/50">
-                                <motion.div
-                                  className="relative h-full overflow-hidden rounded-full bg-gradient-to-r from-amber-500 via-orange-500 to-amber-500"
-                                  initial={{ width: "8%" }}
-                                  animate={{
-                                    width: files.length > 0 ? `${Math.max(8, uploadProgress ?? 0)}%` : "100%",
-                                  }}
-                                  transition={{ type: "spring", stiffness: 160, damping: 22 }}
-                                >
-                                  <motion.div
-                                    className="absolute inset-0 bg-gradient-to-r from-transparent via-white/50 to-transparent"
-                                    animate={{ x: ["-100%", "200%"] }}
-                                    transition={{ repeat: Infinity, duration: 1.15, ease: "linear" }}
-                                  />
-                                </motion.div>
-                              </div>
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
+                        <UploadProgressIndicator
+                          isUploading={isLoading}
+                          isCompleted={uploadCompleted}
+                          telemetry={uploadTelemetry}
+                          fileCount={files.length}
+                          finalizingLabel="Finalizing application..."
+                          tone="amber"
+                        />
 
                         {/* File list */}
                         {files.length > 0 && (
@@ -646,13 +606,13 @@ export default function ApplyPage() {
                                     </div>
                                     {isLoading ? (
                                       <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 shrink-0">
-                                        {(uploadProgress ?? 0) >= 100 ? (
+                                        {uploadCompleted || (uploadTelemetry?.percent ?? 0) >= 100 ? (
                                           <>
-                                            <CheckCircle2 className="h-3 w-3 text-emerald-500" /> Sent
+                                            <CheckCircle2 className="h-3 w-3 text-emerald-500" /> {uploadCompleted ? "Done" : "Sent"}
                                           </>
                                         ) : (
                                           <>
-                                            <Loader2 className="h-3 w-3 animate-spin" /> Uploading
+                                            <Loader2 className="h-3 w-3 animate-spin" /> {uploadTelemetry?.percent ?? 0}%
                                           </>
                                         )}
                                       </span>
@@ -678,7 +638,7 @@ export default function ApplyPage() {
                                     <div className="h-0.5 w-full bg-amber-100 dark:bg-amber-950 overflow-hidden">
                                       <motion.div
                                         className="h-full bg-amber-500"
-                                        animate={{ width: `${Math.max(10, uploadProgress ?? 0)}%` }}
+                                        animate={{ width: `${Math.max(10, uploadCompleted ? 100 : (uploadTelemetry?.percent ?? 0))}%` }}
                                         transition={{ type: "spring", stiffness: 160, damping: 24 }}
                                       />
                                     </div>
@@ -700,8 +660,19 @@ export default function ApplyPage() {
                       <button type="button" onClick={prevStep} className="px-6 py-2 rounded-lg font-medium border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-900 text-neutral-700 dark:text-neutral-300 transition-colors">
                         <span className="flex items-center gap-2"><ArrowLeft size={16} /> Back</span>
                       </button>
-                      <button type="submit" disabled={isLoading} className="px-8 py-2 rounded-lg font-medium bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50 transition-colors flex items-center justify-center min-w-[140px]">
-                        {isLoading ? <Loader2 className="animate-spin" size={20} /> : <span className="flex items-center gap-2">Submit <CheckCircle2 size={16} /></span>}
+                      <button type="submit" disabled={isLoading} className="px-8 py-2 rounded-lg font-medium bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50 transition-colors flex items-center justify-center min-w-[160px]">
+                        {isLoading ? (
+                          <span className="flex items-center gap-2">
+                            <Loader2 className="animate-spin" size={18} />
+                            {uploadCompleted
+                              ? "Done!"
+                              : files.length > 0 && uploadTelemetry && uploadTelemetry.percent < 100
+                                ? `Uploading (${uploadTelemetry.percent}%)...`
+                                : "Finalizing..."}
+                          </span>
+                        ) : (
+                          <span className="flex items-center gap-2">Submit <CheckCircle2 size={16} /></span>
+                        )}
                       </button>
                     </div>
                   </div>

@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/axios";
+import { createUploadProgressHandler, type UploadProgressSnapshot } from "@/lib/upload-progress";
 
 export interface Report {
   id: string;
@@ -86,6 +87,7 @@ export function useCreatePortalReport() {
       report,
       receipt,
       reportRequestId,
+      onProgress,
     }: {
       year: number;
       crv?: string;
@@ -96,6 +98,7 @@ export function useCreatePortalReport() {
       report?: File;
       receipt?: File;
       reportRequestId?: string;
+      onProgress?: (snapshot: UploadProgressSnapshot) => void;
     }) => {
       const formData = new FormData();
       formData.append("year", String(year));
@@ -117,6 +120,7 @@ export function useCreatePortalReport() {
 
       const res = await api.post(`/church-portal/reports`, formData, {
         headers: { "Content-Type": "multipart/form-data" },
+        onUploadProgress: createUploadProgressHandler(onProgress),
       });
       return res.data.data.report;
     },

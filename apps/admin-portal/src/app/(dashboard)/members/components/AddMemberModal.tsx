@@ -3,6 +3,11 @@
 import React, { useState, useMemo, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Drawer, Button, UploadProgressIndicator } from "@/components/ui";
+import {
+  INITIAL_UPLOAD_SNAPSHOT,
+  finishUploadFeedback,
+  type UploadProgressSnapshot,
+} from "@/lib/upload-progress";
 import { useCreateMember } from "@/hooks/useMembers";
 import { useNameReservation } from "@/hooks/useNameReservation";
 import { useFellowships } from "@/hooks/useFellowships";
@@ -45,7 +50,8 @@ export function AddMemberModal({ open, onClose }: AddMemberModalProps) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [fileErrors, setFileErrors] = useState<string[]>([]);
   const [perFileErrors, setPerFileErrors] = useState<Record<number, string>>({});
-  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadTelemetry, setUploadTelemetry] = useState<UploadProgressSnapshot | null>(null);
+  const [uploadCompleted, setUploadCompleted] = useState(false);
 
   const { checkName } = useNameReservation();
   const [similarityWarning, setSimilarityWarning] = useState<string | null>(null);
@@ -244,14 +250,17 @@ export function AddMemberModal({ open, onClose }: AddMemberModalProps) {
     setPerFileErrors(pfe);
     if (hasBlockingFileErrors) return;
 
-    setUploadProgress(files.length > 0 ? 0 : null);
+    const hasFiles = files.length > 0;
+    setUploadCompleted(false);
+    setUploadTelemetry(hasFiles ? INITIAL_UPLOAD_SNAPSHOT : null);
     try {
       const created = await createMember({
         newMember: form,
         files,
         fileCategories,
-        onProgress: setUploadProgress,
+        onProgress: hasFiles ? setUploadTelemetry : undefined,
       });
+      await finishUploadFeedback(hasFiles, setUploadCompleted);
       router.push(`/members/${created.id}`);
       onClose();
     } catch (err: any) {
@@ -263,7 +272,8 @@ export function AddMemberModal({ open, onClose }: AddMemberModalProps) {
         setErrors(be);
       }
     } finally {
-      setUploadProgress(null);
+      setUploadTelemetry(null);
+      setUploadCompleted(false);
     }
   };
 
@@ -279,7 +289,8 @@ export function AddMemberModal({ open, onClose }: AddMemberModalProps) {
           <UploadProgressIndicator
             compact
             isUploading={submitting}
-            progress={uploadProgress}
+            isCompleted={uploadCompleted}
+            telemetry={uploadTelemetry}
             fileCount={files.length}
             finalizingLabel="Registering member..."
             className="flex-1 mr-auto max-w-xs"
@@ -287,8 +298,8 @@ export function AddMemberModal({ open, onClose }: AddMemberModalProps) {
           <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>Cancel</Button>
           <Button type="submit" form="add-member-form" disabled={submitting || nameBlocked}>
             {submitting
-              ? files.length > 0 && typeof uploadProgress === "number" && uploadProgress < 100
-                ? `Uploading (${uploadProgress}%)...`
+              ? files.length > 0 && uploadTelemetry && uploadTelemetry.percent < 100
+                ? `Uploading (${uploadTelemetry.percent}%)...`
                 : "Registering..."
               : "Register Member"}
           </Button>
@@ -358,7 +369,8 @@ export function AddMemberModal({ open, onClose }: AddMemberModalProps) {
           handleCategoryChange={handleCategoryChange}
           handleRemoveFile={handleRemoveFile}
           isUploading={submitting}
-          uploadProgress={uploadProgress}
+          isUploadCompleted={uploadCompleted}
+          uploadTelemetry={uploadTelemetry}
         />
 
       </form>

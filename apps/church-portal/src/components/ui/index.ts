@@ -30,6 +30,9 @@ export type { AvatarProps } from "./Avatar";
 export { Spinner } from "./Spinner";
 export type { SpinnerProps } from "./Spinner";
 
+export { UploadProgressIndicator } from "./UploadProgressIndicator";
+export type { UploadProgressIndicatorProps } from "./UploadProgressIndicator";
+
 export { Skeleton, StatCardSkeleton, TableRowSkeleton } from "./Skeleton";
 
 export { Modal, ModalFooter } from "./Modal";
