@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, ArrowRight, ArrowLeft, CheckCircle2, AlertTriangle, FileText, X, UploadCloud } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
 import { Toaster, toast } from "react-hot-toast";
 import axios from "axios";
 import { clsx } from "clsx";
@@ -17,7 +18,7 @@ const publicApi = axios.create({
 const cn = (...inputs: any[]) => twMerge(clsx(inputs));
 
 // ── File validation constants (mirror AddMemberModal) ──
-const MAX_FILES = 10;
+const MAX_FILES = 20;
 const MAX_PER_FILE_SIZE_MB = 20;
 const MAX_TOTAL_SIZE_MB = 100;
 const MAX_PER_FILE_SIZE_BYTES = MAX_PER_FILE_SIZE_MB * 1024 * 1024;
@@ -100,6 +101,8 @@ export default function ApplyPage() {
   const [documentTypes, setDocumentTypes] = useState<DataLookup[]>([]);
   const [fileErrors, setFileErrors] = useState<string[]>([]);
   const [perFileErrors, setPerFileErrors] = useState<Record<number, string>>({});
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
 
   const runValidation = (newFiles: File[], newCategories: Record<number, string>, docTypes: DataLookup[]) => {
     const errors: string[] = [];
@@ -232,6 +235,7 @@ export default function ApplyPage() {
       return;
     }
 
+    setUploadProgress(files.length > 0 ? 0 : null);
     try {
       const payload = new FormData();
       Object.entries(formData).forEach(([key, value]) => {
@@ -246,13 +250,19 @@ export default function ApplyPage() {
       payload.append('fileCategoryIds', JSON.stringify(categoryIds));
 
       await publicApi.post("/registration-requests/public/apply", payload, {
-        headers: { "Content-Type": "multipart/form-data" }
+        headers: { "Content-Type": "multipart/form-data" },
+        onUploadProgress: (event) => {
+          if (event.total) {
+            setUploadProgress(Math.min(100, Math.round((event.loaded * 100) / event.total)));
+          }
+        },
       });
       setStep(4); // Success step
     } catch (error: any) {
       toast.error(error.response?.data?.message || "Failed to submit application");
     } finally {
       setIsLoading(false);
+      setUploadProgress(null);
     }
   };
 
@@ -501,49 +511,186 @@ export default function ApplyPage() {
                         )}
 
                         {/* Drop zone */}
-                        <div className="border-2 border-dashed border-neutral-300 dark:border-neutral-700 rounded-xl p-6 flex flex-col items-center justify-center text-center cursor-pointer bg-white dark:bg-neutral-950 hover:bg-neutral-50 dark:hover:bg-neutral-900/50 transition-colors relative">
-                          <input type="file" multiple accept={ACCEPTED_TYPES} onChange={handleFileChange} className="absolute inset-0 opacity-0 cursor-pointer" />
-                          <UploadCloud className="h-9 w-9 text-neutral-400 mb-2" />
-                          <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300">Click or drag & drop files here</p>
+                        <div
+                          onDragEnter={() => setIsDragging(true)}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            if (!isDragging) setIsDragging(true);
+                          }}
+                          onDragLeave={() => setIsDragging(false)}
+                          onDrop={() => setIsDragging(false)}
+                          className={`border-2 border-dashed rounded-xl p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-all relative ${
+                            isDragging
+                              ? "border-amber-500 bg-amber-50/70 dark:bg-amber-950/20 scale-[1.01]"
+                              : "border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-950 hover:bg-neutral-50 dark:hover:bg-neutral-900/50"
+                          } ${isLoading ? "opacity-60 pointer-events-none" : ""}`}
+                        >
+                          <input
+                            type="file"
+                            multiple
+                            accept={ACCEPTED_TYPES}
+                            onChange={handleFileChange}
+                            disabled={isLoading}
+                            className="absolute inset-0 opacity-0 cursor-pointer"
+                          />
+                          <motion.div
+                            animate={
+                              isDragging
+                                ? { y: [0, -5, 0], scale: 1.08 }
+                                : isLoading
+                                  ? { y: [0, -3, 0] }
+                                  : { y: 0, scale: 1 }
+                            }
+                            transition={
+                              isDragging || isLoading
+                                ? { repeat: Infinity, duration: 1.1, ease: "easeInOut" }
+                                : { duration: 0.2 }
+                            }
+                          >
+                            <UploadCloud
+                              className={`h-9 w-9 mb-2 transition-colors ${
+                                isDragging ? "text-amber-500" : "text-neutral-400"
+                              }`}
+                            />
+                          </motion.div>
+                          <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
+                            {isDragging ? "Drop files to attach" : "Click or drag & drop files here"}
+                          </p>
                           <p className="text-xs text-neutral-500 mt-1">PDF, DOC, PNG, JPG · Max {MAX_FILES} files · {MAX_PER_FILE_SIZE_MB}MB per file · {MAX_TOTAL_SIZE_MB}MB total</p>
                         </div>
+
+                        {/* Upload animation & progress */}
+                        <AnimatePresence>
+                          {isLoading && (
+                            <motion.div
+                              initial={{ opacity: 0, y: 6 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, y: -4 }}
+                              className="rounded-xl border border-amber-200 bg-amber-50/80 dark:border-amber-900/60 dark:bg-amber-950/30 p-3.5 text-amber-900 dark:text-amber-100 space-y-2.5"
+                            >
+                              <div className="flex items-center justify-between gap-3">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  {files.length === 0 || (uploadProgress ?? 0) >= 100 ? (
+                                    <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-600 dark:text-amber-400" />
+                                  ) : (
+                                    <motion.div
+                                      animate={{ y: [0, -3, 0] }}
+                                      transition={{ repeat: Infinity, duration: 1.1, ease: "easeInOut" }}
+                                    >
+                                      <UploadCloud className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                                    </motion.div>
+                                  )}
+                                  <div className="min-w-0">
+                                    <p className="text-sm font-semibold truncate">
+                                      {files.length > 0 && (uploadProgress ?? 0) < 100
+                                        ? `Uploading ${files.length} ${files.length === 1 ? "file" : "files"}...`
+                                        : "Finalizing application..."}
+                                    </p>
+                                    <p className="text-xs text-amber-700/80 dark:text-amber-300/80">
+                                      {files.length > 0 && (uploadProgress ?? 0) < 100
+                                        ? "Please wait while your documents are transferred."
+                                        : "Saving registration details and uploaded files."}
+                                    </p>
+                                  </div>
+                                </div>
+                                {files.length > 0 && (
+                                  <span className="shrink-0 rounded-full bg-amber-100 dark:bg-amber-900/60 px-2.5 py-0.5 text-xs font-bold tabular-nums text-amber-800 dark:text-amber-200">
+                                    {uploadProgress ?? 0}%
+                                  </span>
+                                )}
+                              </div>
+                              <div className="relative h-2 w-full overflow-hidden rounded-full bg-amber-200/80 dark:bg-amber-900/50">
+                                <motion.div
+                                  className="relative h-full overflow-hidden rounded-full bg-gradient-to-r from-amber-500 via-orange-500 to-amber-500"
+                                  initial={{ width: "8%" }}
+                                  animate={{
+                                    width: files.length > 0 ? `${Math.max(8, uploadProgress ?? 0)}%` : "100%",
+                                  }}
+                                  transition={{ type: "spring", stiffness: 160, damping: 22 }}
+                                >
+                                  <motion.div
+                                    className="absolute inset-0 bg-gradient-to-r from-transparent via-white/50 to-transparent"
+                                    animate={{ x: ["-100%", "200%"] }}
+                                    transition={{ repeat: Infinity, duration: 1.15, ease: "linear" }}
+                                  />
+                                </motion.div>
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
 
                         {/* File list */}
                         {files.length > 0 && (
                           <div className="space-y-2">
                             <div className="flex items-center justify-between text-xs font-semibold text-neutral-500">
                               <span>Selected Files ({files.length}/{MAX_FILES})</span>
-                              <button type="button" onClick={clearAllFiles} className="hover:text-red-500 transition-colors">Clear All</button>
+                              {!isLoading && (
+                                <button type="button" onClick={clearAllFiles} className="hover:text-red-500 transition-colors">Clear All</button>
+                              )}
                             </div>
-                            {files.map((file, idx) => (
-                              <div key={idx} className={`rounded-lg border text-sm transition-colors ${perFileErrors[idx] ? "border-red-300 dark:border-red-700 bg-red-50 dark:bg-red-950/20" : "border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/50"}`}>
-                                <div className="flex items-center gap-3 p-2.5">
-                                  <FileText className="h-4 w-4 text-amber-500 shrink-0" />
-                                  <div className="flex-1 min-w-0">
-                                    <p className="truncate font-medium text-neutral-900 dark:text-white">{file.name}</p>
-                                    <p className="text-xs text-neutral-400">{formatBytes(file.size)}</p>
+                            <AnimatePresence initial={false}>
+                              {files.map((file, idx) => (
+                                <motion.div
+                                  key={`${file.name}-${file.size}`}
+                                  initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                                  exit={{ opacity: 0, scale: 0.96 }}
+                                  transition={{ duration: 0.18 }}
+                                  className={`relative overflow-hidden rounded-lg border text-sm transition-colors ${perFileErrors[idx] ? "border-red-300 dark:border-red-700 bg-red-50 dark:bg-red-950/20" : "border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/50"}`}
+                                >
+                                  <div className="flex items-center gap-3 p-2.5">
+                                    <FileText className="h-4 w-4 text-amber-500 shrink-0" />
+                                    <div className="flex-1 min-w-0">
+                                      <p className="truncate font-medium text-neutral-900 dark:text-white">{file.name}</p>
+                                      <p className="text-xs text-neutral-400">{formatBytes(file.size)}</p>
+                                    </div>
+                                    {isLoading ? (
+                                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 shrink-0">
+                                        {(uploadProgress ?? 0) >= 100 ? (
+                                          <>
+                                            <CheckCircle2 className="h-3 w-3 text-emerald-500" /> Sent
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Loader2 className="h-3 w-3 animate-spin" /> Uploading
+                                          </>
+                                        )}
+                                      </span>
+                                    ) : (
+                                      <>
+                                        <select
+                                          value={fileCategories[idx] || ""}
+                                          onChange={e => handleCategoryChange(idx, e.target.value)}
+                                          className="w-40 px-2 py-1.5 rounded border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-xs text-neutral-900 dark:text-white focus:ring-2 focus:ring-amber-500"
+                                        >
+                                          <option value="">Select Category...</option>
+                                          {documentTypes.map(type => (
+                                            <option key={type.id} value={type.id}>{type.description}{type.isRequired ? " (Required)" : ""}</option>
+                                          ))}
+                                        </select>
+                                        <button type="button" onClick={() => removeFile(idx)} className="text-neutral-400 hover:text-red-500 transition-colors shrink-0 p-0.5">
+                                          <X className="h-4 w-4" />
+                                        </button>
+                                      </>
+                                    )}
                                   </div>
-                                  <select
-                                    value={fileCategories[idx] || ""}
-                                    onChange={e => handleCategoryChange(idx, e.target.value)}
-                                    className="w-40 px-2 py-1.5 rounded border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-xs text-neutral-900 dark:text-white focus:ring-2 focus:ring-amber-500"
-                                  >
-                                    <option value="">Select Category...</option>
-                                    {documentTypes.map(type => (
-                                      <option key={type.id} value={type.id}>{type.description}{type.isRequired ? " (Required)" : ""}</option>
-                                    ))}
-                                  </select>
-                                  <button type="button" onClick={() => removeFile(idx)} className="text-neutral-400 hover:text-red-500 transition-colors shrink-0 p-0.5">
-                                    <X className="h-4 w-4" />
-                                  </button>
-                                </div>
-                                {perFileErrors[idx] && (
-                                  <p className="px-3 pb-2 text-xs text-red-500 flex items-center gap-1">
-                                    <AlertTriangle className="h-3 w-3 shrink-0" /> {perFileErrors[idx]}
-                                  </p>
-                                )}
-                              </div>
-                            ))}
+                                  {isLoading && (
+                                    <div className="h-0.5 w-full bg-amber-100 dark:bg-amber-950 overflow-hidden">
+                                      <motion.div
+                                        className="h-full bg-amber-500"
+                                        animate={{ width: `${Math.max(10, uploadProgress ?? 0)}%` }}
+                                        transition={{ type: "spring", stiffness: 160, damping: 24 }}
+                                      />
+                                    </div>
+                                  )}
+                                  {perFileErrors[idx] && (
+                                    <p className="px-3 pb-2 text-xs text-red-500 flex items-center gap-1">
+                                      <AlertTriangle className="h-3 w-3 shrink-0" /> {perFileErrors[idx]}
+                                    </p>
+                                  )}
+                                </motion.div>
+                              ))}
+                            </AnimatePresence>
                           </div>
                         )}
                       </div>

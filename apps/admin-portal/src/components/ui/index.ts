@@ -43,6 +43,9 @@ export type { DrawerProps } from "./Drawer";
 export { ToastProvider, useToast } from "./Toast";
 export type { Toast, ToastVariant } from "./Toast";
 
+export { UploadProgressIndicator } from "./UploadProgressIndicator";
+export type { UploadProgressIndicatorProps } from "./UploadProgressIndicator";
+
 // ─── Layout & Structure ───────────────────────────────────────────────────────
 export { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "./Card";
 

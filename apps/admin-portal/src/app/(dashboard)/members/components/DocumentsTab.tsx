@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { FolderOpen, FileText, Download, Eye, Plus, CheckCircle2, AlertTriangle, Pencil, Check, X } from "lucide-react";
-import { Button, Modal, ModalFooter, FormField, Input, Select, RowActions, presets } from "@/components/ui";
+import { Button, Modal, ModalFooter, FormField, Input, Select, RowActions, presets, UploadProgressIndicator } from "@/components/ui";
 import { useMemberFiles, useUploadMemberFiles, useDeleteMemberFile, useUpdateMemberFile } from "@/hooks/useMemberFiles";
 import { useAuth } from "@/hooks/useAuth";
 import { PERMISSIONS, filterAllowedFileTypes } from "@/lib/permissions";
@@ -30,6 +30,7 @@ export function DocumentsTab({ member }: DocumentsTabProps) {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [selectedFileTypeId, setSelectedFileTypeId] = useState<string>("");
 
   // ── inline edit state ───────────────────────────────────────────────────────
@@ -67,14 +68,22 @@ export function DocumentsTab({ member }: DocumentsTabProps) {
     e.preventDefault();
     if (pendingFiles.length === 0) { setUploadError("Please select at least one file."); return; }
     if (!selectedFileTypeId) { setUploadError("Please select a document type."); return; }
+    setUploadProgress(0);
     try {
-      await uploadFiles({ memberId, files: pendingFiles, fileTypeId: selectedFileTypeId });
+      await uploadFiles({
+        memberId,
+        files: pendingFiles,
+        fileTypeId: selectedFileTypeId,
+        onProgress: setUploadProgress,
+      });
       setUploadOpen(false);
       setPendingFiles([]);
       setSelectedFileTypeId("");
       refetch();
     } catch (err: any) {
       setUploadError(err.response?.data?.message || "Failed to upload files.");
+    } finally {
+      setUploadProgress(null);
     }
   };
 
@@ -355,7 +364,7 @@ export function DocumentsTab({ member }: DocumentsTabProps) {
           </FormField>
           {pendingFiles.length > 0 && (
             <div className="space-y-1.5">
-              <p className="text-xs font-semibold text-zinc-400">Selected Files:</p>
+              <p className="text-xs font-semibold text-zinc-400">Selected Files ({pendingFiles.length}):</p>
               <ul className="text-xs text-zinc-600 dark:text-zinc-400 space-y-1">
                 {pendingFiles.map((f, i) => (
                   <li key={i} className="truncate">{f.name} ({(f.size / 1024).toFixed(1)} KB)</li>
@@ -363,6 +372,11 @@ export function DocumentsTab({ member }: DocumentsTabProps) {
               </ul>
             </div>
           )}
+          <UploadProgressIndicator
+            isUploading={uploading}
+            progress={uploadProgress}
+            fileCount={pendingFiles.length}
+          />
           <ModalFooter>
             <Button type="button" variant="outline" onClick={() => setUploadOpen(false)}>Cancel</Button>
             <Button type="submit" disabled={uploading}>{uploading ? "Uploading..." : "Upload Files"}</Button>

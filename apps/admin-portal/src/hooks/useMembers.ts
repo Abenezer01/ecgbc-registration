@@ -88,7 +88,17 @@ export function useCreateMember() {
   const { post } = useApi();
 
   return useMutation({
-    mutationFn: async ({ newMember, files, fileCategories }: { newMember: any; files: File[]; fileCategories?: Record<number, string> }) => {
+    mutationFn: async ({
+      newMember,
+      files,
+      fileCategories,
+      onProgress,
+    }: {
+      newMember: any;
+      files: File[];
+      fileCategories?: Record<number, string>;
+      onProgress?: (percent: number) => void;
+    }) => {
       const formData = new FormData();
       Object.keys(newMember).forEach((key) => {
         const formValue = newMember[key];
@@ -116,7 +126,13 @@ export function useCreateMember() {
         formData.append('memberFiles', file);
       });
 
-      const res = await post(`/members`, formData);
+      const res = await post(`/members`, formData, {
+        onUploadProgress: (event: any) => {
+          if (onProgress && event?.total) {
+            onProgress(Math.min(100, Math.round((event.loaded * 100) / event.total)));
+          }
+        },
+      });
       const data = extractData(res);
       return (data as any).member;
     },

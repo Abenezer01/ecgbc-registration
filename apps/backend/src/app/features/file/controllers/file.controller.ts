@@ -106,8 +106,10 @@ export const uploadFile = {
     next();
   },
 };
+export const MAX_UPLOAD_FILES = 20;
+
 export const uploadMemberFiles = {
-  pre: uploadWithUploadedFilename.array("memberFiles", 5), // Allows up to 5 files with field name 'memberFiles'
+  pre: uploadWithUploadedFilename.array("memberFiles", MAX_UPLOAD_FILES),
   post: (req: Request, res: Response, next: NextFunction) => {
     if (req.files && Array.isArray(req.files)) {
       let categoryIds: string[] = [];
@@ -124,7 +126,7 @@ export const uploadMemberFiles = {
   },
 };
 export const uploadFellowshipFiles = {
-  pre: uploadWithUploadedFilename.array("fellowshipFiles", 5), 
+  pre: uploadWithUploadedFilename.array("fellowshipFiles", MAX_UPLOAD_FILES), 
   post: (req: Request, res: Response, next: NextFunction) => {
     if (req.files && Array.isArray(req.files)) {
       req.body.fellowshipFiles = req.files.map((file) => ({

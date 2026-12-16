@@ -66,6 +66,7 @@ export function useUploadMemberFiles() {
       isFromSelamMinster = false,
       fileTypeId,
       fileCategoryIds,
+      onProgress,
     }: {
       memberId: string;
       files: File[];
@@ -74,6 +75,7 @@ export function useUploadMemberFiles() {
       fileTypeId?: string;
       /** Per-file category IDs — index-aligned with `files` array */
       fileCategoryIds?: string[];
+      onProgress?: (percent: number) => void;
     }) => {
       const formData = new FormData();
       formData.append("member", memberId);
@@ -90,7 +92,13 @@ export function useUploadMemberFiles() {
 
       files.forEach((file) => formData.append("memberFiles", file));
 
-      const res = await api.post(`/files/member/bulk-upload`, formData);
+      const res = await api.post(`/files/member/bulk-upload`, formData, {
+        onUploadProgress: (event) => {
+          if (onProgress && event.total) {
+            onProgress(Math.min(100, Math.round((event.loaded * 100) / event.total)));
+          }
+        },
+      });
       const data = extractData(res);
       return (data as any).files;
     },

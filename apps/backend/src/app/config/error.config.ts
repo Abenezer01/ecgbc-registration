@@ -23,6 +23,14 @@ export const errorController = (
     err = new AppError(`${err.meta?.modelName || "Record"} not found`, 404);
   } else if (err.code === "P2002") {
     err = new AppError(`${err.meta?.modelName || "Record"} already exists`, 409);
+  } else if (err.name === "MulterError") {
+    if (err.code === "LIMIT_FILE_SIZE") {
+      err = new AppError("Uploaded file exceeds the 20MB per-file size limit.", 400);
+    } else if (err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE") {
+      err = new AppError("Too many files or unexpected upload field. Maximum allowed is 20 files.", 400);
+    } else {
+      err = new AppError(err.message || "File upload failed.", 400);
+    }
   }
 
   if (err.isOperational) {
