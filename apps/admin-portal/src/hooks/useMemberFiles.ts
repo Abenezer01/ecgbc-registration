@@ -1,7 +1,12 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "../lib/api";
 import { extractData, extractPaginatedData } from "../lib/response-parser";
-import { createUploadProgressHandler, type UploadProgressSnapshot } from "../lib/upload-progress";
+import {
+  createBatchedProgressReporter,
+  createUploadProgressHandler,
+  partitionFilesIntoBatches,
+  type UploadProgressSnapshot,
+} from "../lib/upload-progress";
 
 export interface MemberFile {
   id: string;
@@ -78,26 +83,40 @@ export function useUploadMemberFiles() {
       fileCategoryIds?: string[];
       onProgress?: (snapshot: UploadProgressSnapshot) => void;
     }) => {
-      const formData = new FormData();
-      formData.append("member", memberId);
-      if (isFromSelamMinster) formData.append("isFromSelamMinster", "true");
+      const resolvedCategoryIds =
+        fileCategoryIds && fileCategoryIds.length > 0
+          ? files.map((_, idx) => fileCategoryIds[idx] || "")
+          : fileTypeId
+            ? files.map(() => fileTypeId)
+            : [];
 
-      // Per-file categories take priority; fall back to a single fileTypeId for all
-      if (fileCategoryIds && fileCategoryIds.length > 0) {
-        formData.append("fileCategoryIds", JSON.stringify(fileCategoryIds));
-      } else if (fileTypeId) {
-        // replicate as an array matching the files
-        const ids = files.map(() => fileTypeId);
-        formData.append("fileCategoryIds", JSON.stringify(ids));
+      const batches = partitionFilesIntoBatches(files, resolvedCategoryIds);
+      const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
+      const reporter = createBatchedProgressReporter(totalBytes, onProgress);
+      const uploadedFiles: MemberFile[] = [];
+
+      for (const batch of batches) {
+        const formData = new FormData();
+        formData.append("member", memberId);
+        if (isFromSelamMinster) formData.append("isFromSelamMinster", "true");
+
+        if (batch.categoryIds.length > 0) {
+          formData.append("fileCategoryIds", JSON.stringify(batch.categoryIds));
+        }
+
+        batch.files.forEach((file) => formData.append("memberFiles", file));
+
+        const res = await api.post(`/files/member/bulk-upload`, formData, {
+          onUploadProgress: reporter.createBatchHandler(batch.totalBytes),
+        });
+        reporter.markBatchComplete(batch.totalBytes);
+        const data = extractData(res);
+        if (Array.isArray((data as any)?.files)) {
+          uploadedFiles.push(...(data as any).files);
+        }
       }
 
-      files.forEach((file) => formData.append("memberFiles", file));
-
-      const res = await api.post(`/files/member/bulk-upload`, formData, {
-        onUploadProgress: createUploadProgressHandler(onProgress),
-      });
-      const data = extractData(res);
-      return (data as any).files;
+      return uploadedFiles;
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ["member-files", variables.memberId] });

@@ -6,6 +6,10 @@ import AppError from "../../../shared/errors/app.error";
 import { DataLookup } from "@prisma/client";
 import { CommonObjectState, MemberType } from "../../data-lookup/enums/data-lookup.enum";
 import { sendSuccessResponse, sendPaginatedResponse } from "../../../shared/helpers/response.helper";
+import {
+  assertMemberFileTypesAllowed,
+  persistMemberFileRecords,
+} from "../../../shared/helpers/member-file-upload.helper";
 import { logActivity, ActivityAction, ActivityEntity } from "../../../shared/services/activity.service";
 import { CertificateService } from "../../../shared/services/certificate.service";
 import { autoPopulateMissingContactPersonForMember } from "../../../shared/services/contact-person-matcher.service";
@@ -420,18 +424,8 @@ export const createMember = catchAsync(
 
     boardMembers = JSON.parse(boardMembers);
 
-    if (!reqAny.isAdminRole && Array.isArray(reqAny.rbac?.allowedFileTypeIds) && Array.isArray(memberFiles)) {
-      const allowedFileTypeIds = reqAny.rbac.allowedFileTypeIds as string[];
-      for (const file of memberFiles) {
-        if (!file?.categoryId || !allowedFileTypeIds.includes(file.categoryId)) {
-          return next(
-            new AppError(
-              "You do not have permission to upload one or more of the selected document types",
-              403
-            )
-          );
-        }
-      }
+    if (Array.isArray(memberFiles) && memberFiles.length > 0) {
+      assertMemberFileTypesAllowed(req, memberFiles);
     }
 
     if (!stateId) {
@@ -493,16 +487,8 @@ export const createMember = catchAsync(
       }
     }
 
-    for (const file of memberFiles) {
-      await prisma.file.create({
-        data: {
-          memberId: member.id,
-          fileName: file.fileName,
-          file: file?.file || "",
-          ...(file.categoryId ? { categoryId: file.categoryId } : {}),
-        },
-        include: { member: true, councilFellowship: true },
-      });
+    if (Array.isArray(memberFiles) && memberFiles.length > 0) {
+      await persistMemberFileRecords(member.id, memberFiles);
     }
 
     // Log activity
@@ -1231,5 +1217,27 @@ export const generateCertificateLetter = catchAsync(
     } catch (err: any) {
       return next(new AppError(err.message || 'Failed to generate letter of certification', 500));
     }
+  }
+);
+
+/**
+ * Attaches an additional batch of uploaded files to an existing member.
+ * Used during multi-batch member registration uploads so large payloads stay
+ * under proxy body limits.
+ */
+export const attachMemberFiles = catchAsync(
+  async (req: Request, res: Response, next: NextFunction) => {
+    const memberId = req.params.id;
+    await assertAccessToMember(req, memberId);
+
+    const memberFiles = Array.isArray(req.body.memberFiles) ? req.body.memberFiles : [];
+    if (memberFiles.length === 0) {
+      return next(new AppError("Please provide at least one file to upload.", 400));
+    }
+
+    assertMemberFileTypesAllowed(req, memberFiles);
+    const createdFiles = await persistMemberFileRecords(memberId, memberFiles);
+
+    sendSuccessResponse(res, { files: createdFiles }, 201);
   }
 );

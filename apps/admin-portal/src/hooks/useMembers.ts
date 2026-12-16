@@ -4,7 +4,12 @@ import api from "@/lib/api";
 import type { Member } from "../types";
 import { buildQueryString } from "../lib/query-builder";
 import { extractData, extractPaginatedData } from "../lib/response-parser";
-import { createUploadProgressHandler, type UploadProgressSnapshot } from "../lib/upload-progress";
+import {
+  DEFAULT_UPLOAD_BATCH_BYTES,
+  createBatchedProgressReporter,
+  partitionFilesIntoBatches,
+  type UploadProgressSnapshot,
+} from "../lib/upload-progress";
 
 export type { Member };
 
@@ -87,6 +92,7 @@ export function useMember(id: string | null) {
 
 export function useCreateMember() {
   const { post } = useApi();
+  const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: async ({
@@ -100,6 +106,16 @@ export function useCreateMember() {
       fileCategories?: Record<number, string>;
       onProgress?: (snapshot: UploadProgressSnapshot) => void;
     }) => {
+      const categoryIds = files.map((_, idx) => fileCategories?.[idx] || "");
+      const batches = partitionFilesIntoBatches(files, categoryIds);
+      const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
+      const reporter = createBatchedProgressReporter(totalBytes, onProgress);
+
+      const attachFirstBatchToCreate =
+        batches.length > 0 && batches[0].totalBytes <= DEFAULT_UPLOAD_BATCH_BYTES;
+      const firstBatch = attachFirstBatchToCreate ? batches[0] : null;
+      const followUpBatches = attachFirstBatchToCreate ? batches.slice(1) : batches;
+
       const formData = new FormData();
       Object.keys(newMember).forEach((key) => {
         const formValue = newMember[key];
@@ -117,21 +133,44 @@ export function useCreateMember() {
         }
       });
 
-      // Append file category IDs as a JSON array matching the order of memberFiles
-      if (fileCategories) {
-        const categoryIds = files.map((_, idx) => fileCategories[idx] || "");
-        formData.append('fileCategoryIds', JSON.stringify(categoryIds));
+      if (firstBatch) {
+        formData.append('fileCategoryIds', JSON.stringify(firstBatch.categoryIds));
+        firstBatch.files.forEach((file) => {
+          formData.append('memberFiles', file);
+        });
       }
 
-      files.forEach((file) => {
-        formData.append('memberFiles', file);
-      });
+      const res = await post(`/members`, formData, firstBatch
+        ? { onUploadProgress: reporter.createBatchHandler(firstBatch.totalBytes) }
+        : undefined
+      );
+      if (firstBatch) {
+        reporter.markBatchComplete(firstBatch.totalBytes);
+      }
 
-      const res = await post(`/members`, formData, {
-        onUploadProgress: createUploadProgressHandler(onProgress),
-      });
       const data = extractData(res);
-      return (data as any).member;
+      const createdMember = (data as any).member;
+      queryClient.invalidateQueries({ queryKey: ["members"] });
+
+      for (const batch of followUpBatches) {
+        try {
+          const batchFormData = new FormData();
+          batchFormData.append('fileCategoryIds', JSON.stringify(batch.categoryIds));
+          batch.files.forEach((file) => {
+            batchFormData.append('memberFiles', file);
+          });
+          await post(`/members/${createdMember.id}/files`, batchFormData, {
+            onUploadProgress: reporter.createBatchHandler(batch.totalBytes),
+          });
+          reporter.markBatchComplete(batch.totalBytes);
+        } catch (batchErr: any) {
+          batchErr.partialMemberId = createdMember.id;
+          batchErr.partialMemberName = createdMember.name;
+          throw batchErr;
+        }
+      }
+
+      return createdMember;
     },
   });
 }

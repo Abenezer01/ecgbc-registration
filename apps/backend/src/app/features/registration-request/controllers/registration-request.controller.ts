@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 import prisma from '../../../config/db.config';
 import AppError from '../../../shared/errors/app.error';
 import { logActivity, ActivityAction, ActivityEntity } from "../../../shared/services/activity.service";
@@ -71,10 +72,74 @@ export const submitRegistration = async (req: Request, res: Response, next: Next
       });
     }
 
+    const uploadSecret = process.env.JWT_ACCESS_SECRET_KEY;
+    const uploadToken = uploadSecret
+      ? jwt.sign(
+          { registrationRequestId: request.id, purpose: 'registration-upload' },
+          uploadSecret,
+          { expiresIn: '15m' }
+        )
+      : undefined;
+
     res.status(201).json({
       success: true,
       message: 'Registration request submitted successfully',
       data: request,
+      ...(uploadToken ? { uploadToken } : {}),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// POST /api/v1/registration-requests/public/:id/files
+export const attachPublicRegistrationFiles = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const requestId = req.params.id;
+    const token =
+      (req.headers['x-upload-token'] as string | undefined) ||
+      (req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : undefined);
+
+    const uploadSecret = process.env.JWT_ACCESS_SECRET_KEY;
+    if (!token || !uploadSecret) {
+      throw new AppError('Missing upload authorization token', 401);
+    }
+
+    let decoded: any;
+    try {
+      decoded = jwt.verify(token, uploadSecret);
+    } catch {
+      throw new AppError('Upload authorization token expired or invalid', 401);
+    }
+
+    if (decoded?.purpose !== 'registration-upload' || decoded?.registrationRequestId !== requestId) {
+      throw new AppError('Upload token does not match registration request', 403);
+    }
+
+    const existing = await prisma.registrationRequest.findUnique({ where: { id: requestId } });
+    if (!existing || existing.status !== 'PENDING') {
+      throw new AppError('Pending registration request not found', 404);
+    }
+
+    const memberFiles = Array.isArray(req.body.memberFiles) ? req.body.memberFiles : [];
+    if (memberFiles.length === 0) {
+      throw new AppError('Please provide at least one file to upload', 400);
+    }
+
+    for (const file of memberFiles) {
+      await (prisma as any).file.create({
+        data: {
+          registrationRequestId: requestId,
+          fileName: file.fileName,
+          file: file.file || '',
+          ...(file.categoryId ? { categoryId: file.categoryId } : {}),
+        },
+      });
+    }
+
+    res.status(201).json({
+      success: true,
+      message: `${memberFiles.length} file(s) attached successfully`,
     });
   } catch (error) {
     next(error);

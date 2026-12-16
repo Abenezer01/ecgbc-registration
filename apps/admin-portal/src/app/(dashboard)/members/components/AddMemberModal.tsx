@@ -52,6 +52,7 @@ export function AddMemberModal({ open, onClose }: AddMemberModalProps) {
   const [fileErrors, setFileErrors] = useState<string[]>([]);
   const [perFileErrors, setPerFileErrors] = useState<Record<number, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [partialMemberId, setPartialMemberId] = useState<string | null>(null);
   const [uploadTelemetry, setUploadTelemetry] = useState<UploadProgressSnapshot | null>(null);
   const [uploadCompleted, setUploadCompleted] = useState(false);
 
@@ -89,6 +90,7 @@ export function AddMemberModal({ open, onClose }: AddMemberModalProps) {
   useEffect(() => {
     if (!open) {
       setSubmitError(null);
+      setPartialMemberId(null);
     }
   }, [open]);
 
@@ -244,6 +246,11 @@ export function AddMemberModal({ open, onClose }: AddMemberModalProps) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (nameBlocked) return;
+    if (partialMemberId) {
+      router.push(`/members/${partialMemberId}/documents`);
+      onClose();
+      return;
+    }
     setSubmitError(null);
 
     const totalUploadBytes = files.reduce((acc, f) => acc + f.size, 0);
@@ -300,14 +307,20 @@ export function AddMemberModal({ open, onClose }: AddMemberModalProps) {
         });
         setErrors(be);
       }
-      const errMsg = formatApiError(err, "Failed to register member.", {
+      const baseErrMsg = formatApiError(err, "Failed to register member.", {
         totalBytes: totalUploadBytes,
         fileCount: files.length,
       });
+      const errMsg = err?.partialMemberId
+        ? `Member "${err.partialMemberName || form.name}" was created, but uploading some attachments failed: ${baseErrMsg}`
+        : baseErrMsg;
+      if (err?.partialMemberId) {
+        setPartialMemberId(err.partialMemberId);
+      }
       setSubmitError(errMsg);
       reportClientFormError({
         formName: "RegisterMember",
-        endpoint: "/members",
+        endpoint: err?.partialMemberId ? `/members/${err.partialMemberId}/files` : "/members",
         err,
         message: errMsg,
         totalBytes: totalUploadBytes,
@@ -342,11 +355,13 @@ export function AddMemberModal({ open, onClose }: AddMemberModalProps) {
           />
           <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>Cancel</Button>
           <Button type="submit" form="add-member-form" disabled={submitting || nameBlocked}>
-            {submitting
-              ? files.length > 0 && uploadTelemetry && uploadTelemetry.percent < 100
-                ? `Uploading (${uploadTelemetry.percent}%)...`
-                : "Registering..."
-              : "Register Member"}
+            {partialMemberId
+              ? "Open Member Documents"
+              : submitting
+                ? files.length > 0 && uploadTelemetry && uploadTelemetry.percent < 100
+                  ? `Uploading (${uploadTelemetry.percent}%)...`
+                  : "Registering..."
+                : "Register Member"}
           </Button>
         </>
       }
@@ -355,9 +370,22 @@ export function AddMemberModal({ open, onClose }: AddMemberModalProps) {
         {submitError && (
           <div
             data-submit-error
-            className="p-3.5 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 rounded-xl text-sm font-medium"
+            className="p-3.5 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 rounded-xl text-sm font-medium space-y-2"
           >
-            {submitError}
+            <p>{submitError}</p>
+            {partialMemberId && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  router.push(`/members/${partialMemberId}/documents`);
+                  onClose();
+                }}
+              >
+                Open Member Documents &rarr;
+              </Button>
+            )}
           </div>
         )}
         

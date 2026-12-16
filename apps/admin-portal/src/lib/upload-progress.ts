@@ -71,3 +71,103 @@ export function createUploadProgressHandler(
     });
   };
 }
+
+/** 14 MB per batch leaves safe headroom under a 20 MB reverse-proxy request cap. */
+export const DEFAULT_UPLOAD_BATCH_BYTES = 14 * 1024 * 1024;
+
+export interface FileUploadBatch {
+  files: File[];
+  categoryIds: string[];
+  totalBytes: number;
+}
+
+/**
+ * Splits files and index-aligned category IDs into sequential chunks so each
+ * multipart HTTP request stays below reverse-proxy body limits.
+ */
+export function partitionFilesIntoBatches(
+  files: File[],
+  categoryIds: string[] = [],
+  maxBatchBytes = DEFAULT_UPLOAD_BATCH_BYTES
+): FileUploadBatch[] {
+  if (files.length === 0) return [];
+  const batches: FileUploadBatch[] = [];
+  let currentFiles: File[] = [];
+  let currentCats: string[] = [];
+  let currentBytes = 0;
+
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    const catId = categoryIds[i] || "";
+    if (currentFiles.length > 0 && currentBytes + file.size > maxBatchBytes) {
+      batches.push({ files: currentFiles, categoryIds: currentCats, totalBytes: currentBytes });
+      currentFiles = [];
+      currentCats = [];
+      currentBytes = 0;
+    }
+    currentFiles.push(file);
+    currentCats.push(catId);
+    currentBytes += file.size;
+  }
+
+  if (currentFiles.length > 0) {
+    batches.push({ files: currentFiles, categoryIds: currentCats, totalBytes: currentBytes });
+  }
+  return batches;
+}
+
+/** Combines multiple sequential batch upload progress streams into unified 0–100% telemetry. */
+export function createBatchedProgressReporter(
+  totalBytes: number,
+  onProgress?: (snapshot: UploadProgressSnapshot) => void
+) {
+  if (!onProgress) {
+    return {
+      createBatchHandler: () => undefined,
+      markBatchComplete: () => {},
+    };
+  }
+
+  const startedAt = Date.now();
+  let completedBytes = 0;
+
+  const emit = (overallLoaded: number, nativeRate?: number) => {
+    const clampedTotal = Math.max(0, totalBytes);
+    const clampedLoaded =
+      clampedTotal > 0 ? Math.min(clampedTotal, Math.max(0, overallLoaded)) : Math.max(0, overallLoaded);
+    const percent =
+      clampedTotal > 0 ? Math.min(100, Math.round((clampedLoaded * 100) / clampedTotal)) : 100;
+    const elapsedSec = Math.max(0.2, (Date.now() - startedAt) / 1000);
+    const speedBytesPerSec =
+      typeof nativeRate === "number" && nativeRate > 0
+        ? nativeRate
+        : clampedLoaded > 0
+          ? clampedLoaded / elapsedSec
+          : null;
+
+    onProgress({
+      percent,
+      loadedBytes: clampedLoaded,
+      totalBytes: clampedTotal,
+      speedBytesPerSec,
+    });
+  };
+
+  return {
+    createBatchHandler: (batchFileBytes: number) => {
+      return (event: { loaded?: number; total?: number; rate?: number }) => {
+        const batchLoaded =
+          typeof event?.total === "number" && event.total > 0 && typeof event?.loaded === "number"
+            ? Math.round((Math.min(event.loaded, event.total) / event.total) * batchFileBytes)
+            : typeof event?.loaded === "number"
+              ? Math.min(batchFileBytes, Math.max(0, event.loaded))
+              : 0;
+        emit(completedBytes + batchLoaded, event?.rate);
+      };
+    },
+    markBatchComplete: (batchFileBytes: number) => {
+      completedBytes += Math.max(0, batchFileBytes);
+      emit(completedBytes);
+    },
+  };
+}

@@ -300,4 +300,16 @@ router.post(
   MemberController.generateCertificateLetter
 );
 
+router.post(
+  "/:id/files",
+  StaffAuthMiddleware.verifyStaff,
+  StaffAuthMiddleware.restrictAnyStaff([
+    Permissions.MemberPermission.MEMBER_CREATE,
+    Permissions.FilePermission.FILE_BULK_UPLOAD,
+  ]),
+  FileController.uploadMemberFiles.pre,
+  FileController.uploadMemberFiles.post,
+  MemberController.attachMemberFiles
+);
+
 export default router;

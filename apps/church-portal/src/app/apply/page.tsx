@@ -10,9 +10,11 @@ import { clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { UploadProgressIndicator } from "@/components/ui";
 import {
+  DEFAULT_UPLOAD_BATCH_BYTES,
   INITIAL_UPLOAD_SNAPSHOT,
-  createUploadProgressHandler,
+  createBatchedProgressReporter,
   finishUploadFeedback,
+  partitionFilesIntoBatches,
   type UploadProgressSnapshot,
 } from "@/lib/upload-progress";
 import { formatApiError, reportClientFormError } from "@/lib/form-errors";
@@ -245,39 +247,82 @@ export default function ApplyPage() {
     }
 
     const hasFiles = files.length > 0;
+    const totalFileBytes = files.reduce((sum, f) => sum + f.size, 0);
     setUploadCompleted(false);
     setUploadTelemetry(hasFiles ? INITIAL_UPLOAD_SNAPSHOT : null);
+    let createdRequestId: string | null = null;
     try {
+      const categoryIds = files.map((_, idx) => fileCategories[idx] || "");
+      const batches = partitionFilesIntoBatches(files, categoryIds);
+      const reporter = createBatchedProgressReporter(totalFileBytes, setUploadTelemetry);
+
+      const attachFirstBatch =
+        batches.length > 0 && batches[0].totalBytes <= DEFAULT_UPLOAD_BATCH_BYTES;
+      const firstBatch = attachFirstBatch ? batches[0] : null;
+      const followUpBatches = attachFirstBatch ? batches.slice(1) : batches;
+
       const payload = new FormData();
       Object.entries(formData).forEach(([key, value]) => {
         if (value) payload.append(key, value);
       });
-      
+
       payload.append("reservationCode", reservationCode.trim());
 
-      files.forEach(f => payload.append('memberFiles', f));
-      
-      const categoryIds = files.map((_, idx) => fileCategories[idx] || "");
-      payload.append('fileCategoryIds', JSON.stringify(categoryIds));
+      if (firstBatch) {
+        firstBatch.files.forEach(f => payload.append('memberFiles', f));
+        payload.append('fileCategoryIds', JSON.stringify(firstBatch.categoryIds));
+      }
 
-      await publicApi.post("/registration-requests/public/apply", payload, {
+      const applyRes = await publicApi.post("/registration-requests/public/apply", payload, {
         headers: { "Content-Type": "multipart/form-data" },
-        onUploadProgress: hasFiles
-          ? createUploadProgressHandler(setUploadTelemetry)
-          : undefined,
+        ...(firstBatch
+          ? { onUploadProgress: reporter.createBatchHandler(firstBatch.totalBytes) }
+          : {}),
       });
+      if (firstBatch) {
+        reporter.markBatchComplete(firstBatch.totalBytes);
+      }
+
+      createdRequestId = applyRes.data?.data?.id || null;
+      const uploadToken: string | undefined = applyRes.data?.uploadToken;
+
+      if (followUpBatches.length > 0 && createdRequestId) {
+        for (const batch of followUpBatches) {
+          const batchPayload = new FormData();
+          batch.files.forEach(f => batchPayload.append('memberFiles', f));
+          batchPayload.append('fileCategoryIds', JSON.stringify(batch.categoryIds));
+          await publicApi.post(
+            `/registration-requests/public/${createdRequestId}/files`,
+            batchPayload,
+            {
+              headers: {
+                "Content-Type": "multipart/form-data",
+                ...(uploadToken ? { Authorization: `Bearer ${uploadToken}` } : {}),
+              },
+              onUploadProgress: reporter.createBatchHandler(batch.totalBytes),
+            }
+          );
+          reporter.markBatchComplete(batch.totalBytes);
+        }
+      }
+
       await finishUploadFeedback(hasFiles, setUploadCompleted);
       setStep(4); // Success step
     } catch (error: any) {
-      const totalBytes = files.reduce((acc, f) => acc + f.size, 0);
-      const msg = formatApiError(error, "Failed to submit application", {
+      const totalBytes = totalFileBytes;
+      const baseMsg = formatApiError(error, "Failed to submit application", {
         totalBytes,
         fileCount: files.length,
       });
+      const msg = createdRequestId
+        ? `Your application was received, but some additional files failed to upload: ${baseMsg}`
+        : baseMsg;
       toast.error(msg);
       reportClientFormError({
         formName: "PublicApply",
-        endpoint: "/registration-requests/public/apply",
+        endpoint: createdRequestId
+          ? `/registration-requests/public/${createdRequestId}/files`
+          : "/registration-requests/public/apply",
         err: error,
         message: msg,
         totalBytes,

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   submitRegistration,
+  attachPublicRegistrationFiles,
   getRegistrations,
   getRegistrationById,
   approveRegistration,
@@ -23,6 +24,7 @@ const publicCors = cors({
 });
 
 router.options("/public/apply", publicCors);
+router.options("/public/:id/files", publicCors);
 
 router.post(
   "/public/apply",
@@ -30,6 +32,14 @@ router.post(
   FileController.uploadMemberFiles.pre,
   FileController.uploadMemberFiles.post,
   submitRegistration
+);
+
+router.post(
+  "/public/:id/files",
+  publicCors,
+  FileController.uploadMemberFiles.pre,
+  FileController.uploadMemberFiles.post,
+  attachPublicRegistrationFiles
 );
 
 router.use(StaffAuthMiddleware.verifyStaff);

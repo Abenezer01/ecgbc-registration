@@ -12,6 +12,10 @@ import {
 } from "../../../config/multer.config";
 import { toEthiopianShortDate } from "../../../shared/helpers/ethiopian-date.helper";
 import { sendSuccessResponse, sendSuccessResponseWithMessage, sendPaginatedResponse } from "../../../shared/helpers/response.helper";
+import {
+  assertMemberFileTypesAllowed,
+  persistMemberFileRecords,
+} from "../../../shared/helpers/member-file-upload.helper";
 import path from "path";
 import fs from "fs";
 
@@ -273,30 +277,16 @@ export const bulkUploadMemberFiles = catchAsync(
 
     // RBAC: ensure staff can access the member and all requested file types
     await assertAccessToMemberId(req, member);
-    for (const file of memberFiles) {
-      assertFileTypeAllowed(req, file.categoryId);
-    }
+    assertMemberFileTypesAllowed(req, memberFiles);
 
     const memberExists = await prisma.member.findUnique({ where: { id: member } });
     if (!memberExists) {
       return next(new AppError(`Member with ID ${member} not found`, 404));
     }
 
-    const createdFileRecords: any[] = [];
-
-    for (const file of memberFiles) {
-      const newFileRecord = await prisma.file.create({
-        data: {
-          memberId: member,
-          fileName: file.fileName,
-          file: file ? file.file : "",
-          ...(file.categoryId ? { categoryId: file.categoryId } : {}),
-          isFromSelamMinster: isFromSelamMinster === "true",
-        },
-        include: { member: true, councilFellowship: true, category: true },
-      });
-      createdFileRecords.push(newFileRecord);
-    }
+    const createdFileRecords = await persistMemberFileRecords(member, memberFiles, {
+      isFromSelamMinster: isFromSelamMinster === "true",
+    });
 
     sendSuccessResponseWithMessage(res, { files: createdFileRecords }, `${memberFiles.length} files uploaded successfully.`, 201);
   }
