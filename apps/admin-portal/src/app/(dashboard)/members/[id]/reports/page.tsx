@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { FileText, Plus, User, FolderOpen, Users, ShieldAlert, DollarSign, History, GitFork } from "lucide-react";
 import { Badge, DataTable, Button, DateInput, Modal, ModalFooter, FormField, RowActions, presets, Input, Select, UploadProgressIndicator } from "@/components/ui";
 import { INITIAL_UPLOAD_SNAPSHOT, finishUploadFeedback, type UploadProgressSnapshot } from "@/lib/upload-progress";
+import { formatApiError, reportClientFormError } from "@/lib/form-errors";
 import { useMemberReports, useCreateMemberReport, useUpdateMemberReport, useDeleteMemberReport } from "@/hooks/useMemberReports";
 import { useReportRequests } from "@/hooks/useReportRequests";
 import { useAuth } from "@/hooks/useAuth";
@@ -132,7 +133,20 @@ export default function ReportsPage() {
       resetForm();
       refetch();
     } catch (err: any) {
-      setError(err.response?.data?.message || "Failed to create report.");
+      const totalBytes = (reportFile?.size ?? 0) + (receiptFile?.size ?? 0);
+      const msg = formatApiError(err, "Failed to create report.", {
+        totalBytes,
+        fileCount,
+      });
+      setError(msg);
+      reportClientFormError({
+        formName: "CreateMemberReport",
+        endpoint: "/reports",
+        err,
+        message: msg,
+        totalBytes,
+        fileCount,
+      });
     } finally {
       setUploadTelemetry(null);
       setUploadCompleted(false);
@@ -169,7 +183,21 @@ export default function ReportsPage() {
       resetForm();
       refetch();
     } catch (err: any) {
-      setError(err.response?.data?.message || "Failed to update report.");
+      const totalBytes = (reportFile?.size ?? 0) + (receiptFile?.size ?? 0);
+      const msg = formatApiError(err, "Failed to update report.", {
+        totalBytes,
+        fileCount,
+      });
+      setError(msg);
+      reportClientFormError({
+        formName: "UpdateMemberReport",
+        endpoint: `/reports/${selectedReport.id}`,
+        method: "PATCH",
+        err,
+        message: msg,
+        totalBytes,
+        fileCount,
+      });
     } finally {
       setUploadTelemetry(null);
       setUploadCompleted(false);

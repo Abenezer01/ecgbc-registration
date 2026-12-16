@@ -15,6 +15,7 @@ import {
   finishUploadFeedback,
   type UploadProgressSnapshot,
 } from "@/lib/upload-progress";
+import { formatApiError, reportClientFormError } from "@/lib/form-errors";
 
 // Standalone public axios — no auth interceptors, no localStorage access
 const publicApi = axios.create({
@@ -268,7 +269,20 @@ export default function ApplyPage() {
       await finishUploadFeedback(hasFiles, setUploadCompleted);
       setStep(4); // Success step
     } catch (error: any) {
-      toast.error(error.response?.data?.message || "Failed to submit application");
+      const totalBytes = files.reduce((acc, f) => acc + f.size, 0);
+      const msg = formatApiError(error, "Failed to submit application", {
+        totalBytes,
+        fileCount: files.length,
+      });
+      toast.error(msg);
+      reportClientFormError({
+        formName: "PublicApply",
+        endpoint: "/registration-requests/public/apply",
+        err: error,
+        message: msg,
+        totalBytes,
+        fileCount: files.length,
+      });
     } finally {
       setIsLoading(false);
       setUploadTelemetry(null);

@@ -78,6 +78,7 @@ export const ActivityAction = {
   DOWNLOAD: "DOWNLOAD",
   PASSWORD_CHANGE: "PASSWORD_CHANGE",
   PASSWORD_RESET: "PASSWORD_RESET",
+  FORM_ERROR: "FORM_ERROR",
 } as const;
 
 /**
@@ -99,4 +100,7 @@ export const ActivityEntity = {
   PAYMENT_METHOD_CONFIG: "PAYMENT_METHOD_CONFIG",
   ROLE: "ROLE",
   PERMISSION: "PERMISSION",
+  REGISTRATION: "REGISTRATION",
+  AUTH: "AUTH",
+  SYSTEM: "SYSTEM",
 } as const;

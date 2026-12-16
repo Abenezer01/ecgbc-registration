@@ -14,6 +14,7 @@ import {
   finishUploadFeedback,
   type UploadProgressSnapshot,
 } from "@/lib/upload-progress";
+import { formatApiError, reportClientFormError } from "@/lib/form-errors";
 import {
   useMemberFiles,
   useUploadMemberFiles,
@@ -109,6 +110,7 @@ export default function DocumentsPage() {
     e.preventDefault();
     if (pendingFiles.length === 0)  { setUploadError("Please select at least one file."); return; }
     if (!selectedFileTypeId)        { setUploadError("Please select a document type.");   return; }
+    const totalBytes = pendingFiles.reduce((sum, f) => sum + f.size, 0);
     setUploadCompleted(false);
     setUploadTelemetry(INITIAL_UPLOAD_SNAPSHOT);
     try {
@@ -124,7 +126,19 @@ export default function DocumentsPage() {
       setSelectedFileTypeId("");
       refetch();
     } catch (err: any) {
-      setUploadError(err.response?.data?.message || "Failed to upload files.");
+      const msg = formatApiError(err, "Failed to upload files.", {
+        totalBytes,
+        fileCount: pendingFiles.length,
+      });
+      setUploadError(msg);
+      reportClientFormError({
+        formName: "UploadMemberFiles",
+        endpoint: `/files/member/${memberId}/bulk`,
+        err,
+        message: msg,
+        totalBytes,
+        fileCount: pendingFiles.length,
+      });
     } finally {
       setUploadTelemetry(null);
       setUploadCompleted(false);
@@ -160,7 +174,21 @@ export default function DocumentsPage() {
       await finishUploadFeedback(hasReplacement, setEditUploadCompleted);
       setEditingFile(null);
     } catch (err: any) {
-      setEditError(err.response?.data?.message || "Failed to update file.");
+      const totalBytes = editingFile.newFile?.size ?? 0;
+      const msg = formatApiError(err, "Failed to update file.", {
+        totalBytes,
+        fileCount: editingFile.newFile ? 1 : 0,
+      });
+      setEditError(msg);
+      reportClientFormError({
+        formName: "EditMemberFile",
+        endpoint: `/files/${editingFile.id}`,
+        method: "PATCH",
+        err,
+        message: msg,
+        totalBytes,
+        fileCount: editingFile.newFile ? 1 : 0,
+      });
     } finally {
       setEditUploadTelemetry(null);
       setEditUploadCompleted(false);

@@ -36,3 +36,20 @@ export const publicRegistrationRateLimiter = rateLimit({
     });
   },
 });
+
+/**
+ * Rate limiter for browser-reported form/network/upload error telemetry.
+ */
+export const clientErrorRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: { xForwardedForHeader: false },
+  handler: (_req: Request, res: Response) => {
+    res.status(429).json({
+      status: "fail",
+      message: "Too many error reports submitted.",
+    });
+  },
+});

@@ -2,6 +2,10 @@ import { NextFunction, Request, Response } from "express";
 import { catchAsync } from "../../../config/error.config";
 import prisma from "../../../config/db.config";
 import { sendPaginatedResponse } from "../../../shared/helpers/response.helper";
+import {
+  logFormError,
+  sanitizeClientFormErrorPayload,
+} from "../../../shared/services/form-error-logger.service";
 
 /**
  * Get activity logs with pagination and filtering
@@ -120,3 +124,28 @@ export const getActivityLog = catchAsync(
     });
   }
 );
+
+/**
+ * Record client-side form/upload/network failures (including proxy errors such
+ * as 413 Request Entity Too Large that never reach API route handlers).
+ */
+export const recordClientError = (req: Request, res: Response) => {
+  const payload = sanitizeClientFormErrorPayload(req.body);
+  logFormError({
+    req,
+    source: "CLIENT_FORM",
+    statusCode: payload.statusCode || 0,
+    message: `[${payload.portal}/${payload.formName}] ${payload.message}`,
+    fieldErrors: payload.fieldErrors,
+    metadata: {
+      formName: payload.formName,
+      portal: payload.portal,
+      endpoint: payload.endpoint,
+      method: payload.method,
+      ...(payload.totalBytes !== undefined ? { totalBytes: payload.totalBytes } : {}),
+      ...(payload.fileCount !== undefined ? { fileCount: payload.fileCount } : {}),
+    },
+  });
+
+  res.status(201).json({ status: "success" });
+};

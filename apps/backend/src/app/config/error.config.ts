@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction, RequestHandler } from "express";
 import AppError from "../shared/errors/app.error";
+import { logFormError } from "../shared/services/form-error-logger.service";
 
 export const catchAsync =
   (controller: RequestHandler) =>
@@ -15,6 +16,9 @@ export const errorController = (
   err.statusCode = err.statusCode || 500;
   err.status = err.status || "error";
 
+  const isMulter = err.name === "MulterError";
+  const multerCode = isMulter ? err.code : undefined;
+
   if (err.name === "TokenExpiredError") {
     err = new AppError("The token has expired", 401);
   } else if (err.name === "JsonWebTokenError") {
@@ -23,7 +27,7 @@ export const errorController = (
     err = new AppError(`${err.meta?.modelName || "Record"} not found`, 404);
   } else if (err.code === "P2002") {
     err = new AppError(`${err.meta?.modelName || "Record"} already exists`, 409);
-  } else if (err.name === "MulterError") {
+  } else if (isMulter) {
     if (err.code === "LIMIT_FILE_SIZE") {
       err = new AppError("Uploaded file exceeds the 20MB per-file size limit.", 400);
     } else if (err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE") {
@@ -34,6 +38,13 @@ export const errorController = (
   }
 
   if (err.isOperational) {
+    logFormError({
+      req,
+      source: isMulter ? "MULTER" : "APP_ERROR",
+      statusCode: err.statusCode,
+      message: err.message,
+      metadata: multerCode ? { multerCode } : undefined,
+    });
     return res.status(err.statusCode).json({
       status: err.status,
       message: err.message,
@@ -42,6 +53,13 @@ export const errorController = (
 
   // Internal / Unhandled Server Error
   console.error("Unhandled Application Error:", err);
+  logFormError({
+    req,
+    source: "UNHANDLED",
+    statusCode: err.statusCode || 500,
+    message: err?.message || "Unexpected server error",
+    metadata: { errorName: err?.name },
+  });
   const isDev = process.env.NODE_ENV === "development";
 
   return res.status(err.statusCode || 500).json({

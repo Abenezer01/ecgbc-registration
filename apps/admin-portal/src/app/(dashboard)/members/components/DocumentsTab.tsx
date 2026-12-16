@@ -8,6 +8,7 @@ import {
   finishUploadFeedback,
   type UploadProgressSnapshot,
 } from "@/lib/upload-progress";
+import { formatApiError, reportClientFormError } from "@/lib/form-errors";
 import { useMemberFiles, useUploadMemberFiles, useDeleteMemberFile, useUpdateMemberFile } from "@/hooks/useMemberFiles";
 import { useAuth } from "@/hooks/useAuth";
 import { PERMISSIONS, filterAllowedFileTypes } from "@/lib/permissions";
@@ -74,6 +75,7 @@ export function DocumentsTab({ member }: DocumentsTabProps) {
     e.preventDefault();
     if (pendingFiles.length === 0) { setUploadError("Please select at least one file."); return; }
     if (!selectedFileTypeId) { setUploadError("Please select a document type."); return; }
+    const totalBytes = pendingFiles.reduce((sum, f) => sum + f.size, 0);
     setUploadCompleted(false);
     setUploadTelemetry(INITIAL_UPLOAD_SNAPSHOT);
     try {
@@ -89,7 +91,19 @@ export function DocumentsTab({ member }: DocumentsTabProps) {
       setSelectedFileTypeId("");
       refetch();
     } catch (err: any) {
-      setUploadError(err.response?.data?.message || "Failed to upload files.");
+      const msg = formatApiError(err, "Failed to upload files.", {
+        totalBytes,
+        fileCount: pendingFiles.length,
+      });
+      setUploadError(msg);
+      reportClientFormError({
+        formName: "UploadMemberFilesTab",
+        endpoint: `/files/member/${memberId}/bulk`,
+        err,
+        message: msg,
+        totalBytes,
+        fileCount: pendingFiles.length,
+      });
     } finally {
       setUploadTelemetry(null);
       setUploadCompleted(false);

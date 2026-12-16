@@ -8,6 +8,7 @@ import {
   finishUploadFeedback,
   type UploadProgressSnapshot,
 } from "@/lib/upload-progress";
+import { formatApiError, reportClientFormError } from "@/lib/form-errors";
 import {
   usePortalReports,
   usePortalReportRequests,
@@ -155,7 +156,21 @@ export default function ReportsPage() {
       setAddOpen(false);
       resetForm();
     } catch (err: any) {
-      setError(err.response?.data?.message || "Failed to submit report.");
+      const totalBytes = (reportFile?.size ?? 0) + (receiptFile?.size ?? 0);
+      const fileCount = (reportFile ? 1 : 0) + (receiptFile ? 1 : 0);
+      const msg = formatApiError(err, "Failed to submit report.", {
+        totalBytes,
+        fileCount,
+      });
+      setError(msg);
+      reportClientFormError({
+        formName: "ChurchSubmitReport",
+        endpoint: "/church-portal/reports",
+        err,
+        message: msg,
+        totalBytes,
+        fileCount,
+      });
     } finally {
       setUploadTelemetry(null);
       setUploadCompleted(false);

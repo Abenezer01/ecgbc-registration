@@ -20,6 +20,7 @@ const ACTION_COLORS: Record<string, string> = {
   LOGOUT: "bg-gray-100 text-gray-800 dark:bg-gray-900/30 dark:text-gray-400",
   PASSWORD_CHANGE: "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400",
   PASSWORD_RESET: "bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400",
+  FORM_ERROR: "bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-400",
 };
 
 const ENTITY_ICONS: Record<string, React.ReactNode> = {
@@ -231,7 +232,7 @@ export default function ActivityLogsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Activity Logs"
-        description="Track all system activities including create, update, delete operations and user actions."
+        description="Track system activities, mutations, user actions, and form/submission errors."
         actions={
           <div className="flex gap-2">
             <Button variant="outline" size="icon" onClick={handleExport} aria-label="Export logs">
@@ -271,6 +272,7 @@ export default function ActivityLogsPage() {
             <option value="LOGOUT">Logout</option>
             <option value="PASSWORD_CHANGE">Password Change</option>
             <option value="PASSWORD_RESET">Password Reset</option>
+            <option value="FORM_ERROR">Form Error</option>
           </Select>
           <Select
             value={entityFilter}
@@ -282,9 +284,13 @@ export default function ActivityLogsPage() {
             <option value="all">All Entities</option>
             <option value="MEMBER">Member</option>
             <option value="REPORT">Report</option>
+            <option value="FILE">File</option>
+            <option value="REGISTRATION">Registration</option>
             <option value="DATA_LOOKUP">Data Lookup</option>
             <option value="CHURCH_USER">Church User</option>
             <option value="STAFF">Staff</option>
+            <option value="AUTH">Auth</option>
+            <option value="SYSTEM">System</option>
           </Select>
           <DateInput
             placeholder="Start Date"

@@ -10,6 +10,7 @@ import { useFellowships } from "@/hooks/useFellowships";
 import { useDataLookups } from "@/hooks/useDataLookups";
 import { useAuth } from "@/hooks/useAuth";
 import { countries } from "@/lib/countries";
+import { formatApiError, reportClientFormError } from "@/lib/form-errors";
 
 interface EditMemberModalProps {
   open: boolean;
@@ -67,6 +68,7 @@ export function EditMemberModal({ open, onClose, member }: EditMemberModalProps)
   });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Board member input fields
   const [boardName, setBoardName] = useState("");
@@ -124,6 +126,7 @@ export function EditMemberModal({ open, onClose, member }: EditMemberModalProps)
     });
 
     setErrors({});
+    setSubmitError(null);
     setBoardName("");
     setBoardNameEn("");
     setBoardPhone("");
@@ -193,7 +196,16 @@ export function EditMemberModal({ open, onClose, member }: EditMemberModalProps)
   // ─── Submit ──────────────────────────────────────────────────────────────────
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validate()) return;
+    setSubmitError(null);
+    if (!validate()) {
+      reportClientFormError({
+        formName: "EditMember",
+        endpoint: `/members/${member.id}`,
+        method: "PATCH",
+        message: "Client validation failed before submit",
+      });
+      return;
+    }
 
     try {
       await updateMember({ id: member.id, data: form });
@@ -206,6 +218,15 @@ export function EditMemberModal({ open, onClose, member }: EditMemberModalProps)
         });
         setErrors(backendErrors);
       }
+      const errMsg = formatApiError(err, "Failed to update member.");
+      setSubmitError(errMsg);
+      reportClientFormError({
+        formName: "EditMember",
+        endpoint: `/members/${member.id}`,
+        method: "PATCH",
+        err,
+        message: errMsg,
+      });
     }
   };
 
@@ -228,6 +249,11 @@ export function EditMemberModal({ open, onClose, member }: EditMemberModalProps)
       }
     >
       <form id="edit-member-form" onSubmit={handleSubmit} className="space-y-6" noValidate>
+        {submitError && (
+          <div className="p-3.5 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 rounded-xl text-sm font-medium">
+            {submitError}
+          </div>
+        )}
 
         {/* ── Fellowship & Type ──────────────────────────────────────────────── */}
         <div className="bg-zinc-50 dark:bg-zinc-900/50 p-4 rounded-xl border border-zinc-200/60 dark:border-zinc-800/80 space-y-4">

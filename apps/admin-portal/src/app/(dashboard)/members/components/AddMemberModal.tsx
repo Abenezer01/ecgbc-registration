@@ -8,6 +8,7 @@ import {
   finishUploadFeedback,
   type UploadProgressSnapshot,
 } from "@/lib/upload-progress";
+import { formatApiError, reportClientFormError } from "@/lib/form-errors";
 import { useCreateMember } from "@/hooks/useMembers";
 import { useNameReservation } from "@/hooks/useNameReservation";
 import { useFellowships } from "@/hooks/useFellowships";
@@ -50,6 +51,7 @@ export function AddMemberModal({ open, onClose }: AddMemberModalProps) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [fileErrors, setFileErrors] = useState<string[]>([]);
   const [perFileErrors, setPerFileErrors] = useState<Record<number, string>>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [uploadTelemetry, setUploadTelemetry] = useState<UploadProgressSnapshot | null>(null);
   const [uploadCompleted, setUploadCompleted] = useState(false);
 
@@ -84,6 +86,12 @@ export function AddMemberModal({ open, onClose }: AddMemberModalProps) {
   }, [fellowshipsData, staffIsOwner, rbac]);
 
   // Initial State Setup
+  useEffect(() => {
+    if (!open) {
+      setSubmitError(null);
+    }
+  }, [open]);
+
   useEffect(() => {
     if (lookups.length > 0 && !form.stateId) {
       const draftState = lookups.find((l) => l.value === "object_state_draft");
@@ -236,10 +244,22 @@ export function AddMemberModal({ open, onClose }: AddMemberModalProps) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (nameBlocked) return;
+    setSubmitError(null);
+
+    const totalUploadBytes = files.reduce((acc, f) => acc + f.size, 0);
 
     const result = memberRegistrationSchema.safeParse(form);
     if (!result.success) {
-      setErrors(zodErrorsToRecord(result.error));
+      const zodErrs = zodErrorsToRecord(result.error);
+      setErrors(zodErrs);
+      reportClientFormError({
+        formName: "RegisterMember",
+        endpoint: "/members",
+        message: "Client validation failed before submit",
+        fieldErrors: zodErrs,
+        totalBytes: totalUploadBytes,
+        fileCount: files.length,
+      });
       setTimeout(() => document.querySelector("[data-error]")?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
       return;
     }
@@ -248,7 +268,16 @@ export function AddMemberModal({ open, onClose }: AddMemberModalProps) {
     const hasBlockingFileErrors = Object.keys(pfe).length > 0;
     setFileErrors(fe);
     setPerFileErrors(pfe);
-    if (hasBlockingFileErrors) return;
+    if (hasBlockingFileErrors) {
+      reportClientFormError({
+        formName: "RegisterMember",
+        endpoint: "/members",
+        message: fe.join("; ") || "File validation failed before submit",
+        totalBytes: totalUploadBytes,
+        fileCount: files.length,
+      });
+      return;
+    }
 
     const hasFiles = files.length > 0;
     setUploadCompleted(false);
@@ -271,6 +300,22 @@ export function AddMemberModal({ open, onClose }: AddMemberModalProps) {
         });
         setErrors(be);
       }
+      const errMsg = formatApiError(err, "Failed to register member.", {
+        totalBytes: totalUploadBytes,
+        fileCount: files.length,
+      });
+      setSubmitError(errMsg);
+      reportClientFormError({
+        formName: "RegisterMember",
+        endpoint: "/members",
+        err,
+        message: errMsg,
+        totalBytes: totalUploadBytes,
+        fileCount: files.length,
+      });
+      setTimeout(() => {
+        document.querySelector("[data-submit-error], [data-error]")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 50);
     } finally {
       setUploadTelemetry(null);
       setUploadCompleted(false);
@@ -307,6 +352,14 @@ export function AddMemberModal({ open, onClose }: AddMemberModalProps) {
       }
     >
       <form id="add-member-form" onSubmit={handleSubmit} className="space-y-6" noValidate>
+        {submitError && (
+          <div
+            data-submit-error
+            className="p-3.5 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 rounded-xl text-sm font-medium"
+          >
+            {submitError}
+          </div>
+        )}
         
         <RegistrationProgress form={form} errors={errors} />
 
