@@ -445,25 +445,56 @@ function Sync-PublicFiles {
     return @{ exitCode = 0; transferred = $copied; archived = $archived }
 }
 
+$syncLockPath = Join-Path $logDir "sync.lock"
+$syncLockStream = $null
+
+function Try-AcquireSyncLock {
+    try {
+        $script:syncLockStream = [IO.File]::Open(
+            $script:syncLockPath,
+            [IO.FileMode]::OpenOrCreate,
+            [IO.FileAccess]::ReadWrite,
+            [IO.FileShare]::None
+        )
+        return $true
+    } catch [IO.IOException] {
+        return $false
+    }
+}
+
+function Release-SyncLock {
+    if ($script:syncLockStream) {
+        try { $script:syncLockStream.Dispose() } catch {}
+        $script:syncLockStream = $null
+    }
+}
+
 # Handle AgentPoll mode before executing sync
 $effectiveMode = $Mode
 $triggerType = "SCHEDULED"
 
 if ($Mode -eq "AgentPoll") {
+    $lockFree = Try-AcquireSyncLock
     $stats = Get-LocalPublicStats
     $freeBytes = Get-DiskFreeBytes $LocalMirrorDir
     $dbCounts = Get-LocalDbCounts
     $hb = Invoke-HubApi "/backups/sync/heartbeat" @{
         name             = $NodeName
         hostLabel        = "$env:USERDOMAIN\$env:USERNAME"
-        status           = "ONLINE"
+        status           = $(if ($lockFree) { "ONLINE" } else { "SYNCING" })
         publicSizeBytes  = $stats.bytes
         publicFileCount  = $stats.count
         diskFreeBytes    = $freeBytes
         localDbRowCounts = $dbCounts
     }
 
+    if (-not $lockFree) {
+        Write-Host "Another ECGBC sync is already running; skipping command pickup." -ForegroundColor Yellow
+        exit 0
+    }
+
     if (-not $hb -or -not $hb.data -or $hb.data.pendingCommand -eq "NONE") {
+        Release-SyncLock
         Write-Host "Heartbeat OK. No pending sync command." -ForegroundColor Green
         exit 0
     }
@@ -476,14 +507,20 @@ if ($Mode -eq "AgentPoll") {
         "SYNC_DB"    { $effectiveMode = "DbOnly" }
         "SYNC_FILES" { $effectiveMode = "FilesOnly" }
         "VERIFY"     { $effectiveMode = "Verify" }
-        default      { exit 0 }
+        default      { Release-SyncLock; exit 0 }
     }
 }
 
 if ($effectiveMode -eq "Plan") {
+    Release-SyncLock
     $latest = Get-LatestRemoteBackupName
     Add-LogNote "Latest VPS backup: $latest"
     $null = Sync-PublicFiles -DryRun
+    exit 0
+}
+
+if (-not $syncLockStream -and -not (Try-AcquireSyncLock)) {
+    Write-Host "Another ECGBC sync process is already running ($syncLockPath is locked). Exiting cleanly to avoid rclone/DB collision." -ForegroundColor Yellow
     exit 0
 }
 
@@ -510,6 +547,7 @@ if ($effectiveMode -eq "Verify") {
         diskFreeBytes    = (Get-DiskFreeBytes $LocalMirrorDir)
         logSummary       = ($summaryLines -join "`n")
     }
+    Release-SyncLock
     exit $checkCode
 }
 
@@ -581,4 +619,7 @@ catch {
         logSummary   = ($summaryLines -join "`n")
     }
     throw
+}
+finally {
+    Release-SyncLock
 }
