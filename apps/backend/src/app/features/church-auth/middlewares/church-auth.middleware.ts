@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import prisma from "../../../config/db.config";
 import AppError from "../../../shared/errors/app.error";
+import { isDeletedStateValue } from "../../../shared/helpers/member-state.helper";
 
 /**
  * Interface for church user request with additional user information
@@ -51,6 +52,7 @@ export const verifyChurchUser = async (
         role: true,
         memberId: true,
         isActive: true,
+        member: { select: { state: { select: { value: true } } } },
       },
     });
 
@@ -60,6 +62,9 @@ export const verifyChurchUser = async (
 
     if (!churchUser.isActive) {
       throw new AppError("Church user account is inactive", 403);
+    }
+    if (isDeletedStateValue((churchUser.member as any)?.state?.value)) {
+      throw new AppError("Institution record has been deleted", 403);
     }
 
     req.churchUser = churchUser;

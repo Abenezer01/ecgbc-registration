@@ -13,15 +13,16 @@ import {
   GitMerge,
   GitFork,
   AlertTriangle,
+  Trash2,
 } from "lucide-react";
-import { useMembers, MembersFilters } from "@/hooks/useMembers";
+import { useMembers, useDeletedMembersCount, MembersFilters } from "@/hooks/useMembers";
 import { useMemberStats } from "@/hooks/useMemberStats";
 import { useFellowships } from "@/hooks/useFellowships";
 import { useDataLookups } from "@/hooks/useDataLookups";
 import { useAuth } from "@/hooks/useAuth";
 import { PERMISSIONS } from "@/lib/permissions";
+import { isDirectoryFilterState } from "@/lib/member-status";
 import type { Member } from "@/types";
-import { useDeleteMember } from "@/hooks/useDeleteMember";
 import {
   PageHeader,
   Button,
@@ -40,6 +41,7 @@ import { TransferChurchModal } from "./components/TransferChurchModal";
 import { MergeChurchModal } from "./components/MergeChurchModal";
 import { SplitChurchModal } from "./components/SplitChurchModal";
 import { VoluntaryClosureModal } from "./components/VoluntaryClosureModal";
+import { MoveToTrashModal, type TrashTargetMember } from "./components/MoveToTrashModal";
 import type { MemberOption } from "./components/ChurchSearchPicker";
 import { formatEthiopianDate, getCurrentEthYear } from "@/lib/dateUtils";
 
@@ -63,7 +65,8 @@ const DEFAULT_FILTERS: MembersFilters = {
 export default function MembersPage() {
   const router = useRouter();
   const { staff, rbac, hasPermission } = useAuth();
-  const canDeleteMember = hasPermission(PERMISSIONS.MEMBER_HARD_DELETE);
+  const canSoftDelete = hasPermission(PERMISSIONS.MEMBER_SOFT_DELETE);
+  const canViewDeleted = hasPermission(PERMISSIONS.MEMBER_VIEW_DELETED);
   const canExport = hasPermission(PERMISSIONS.MEMBER_EXPORT);
   const canCheckDuplicates = hasPermission(PERMISSIONS.MEMBER_CHECK_DUPLICATES);
   const canCreateMember = hasPermission(PERMISSIONS.MEMBER_CREATE);
@@ -97,6 +100,11 @@ export default function MembersPage() {
   const [closureModalOpen, setClosureModalOpen] = useState(false);
   const [closureTarget, setClosureTarget] = useState<any | null>(null);
 
+  const [trashModalOpen, setTrashModalOpen] = useState(false);
+  const [trashTargets, setTrashTargets] = useState<TrashTargetMember[]>([]);
+
+  const { data: deletedCount = 0 } = useDeletedMembersCount(canViewDeleted);
+
   // Close church operations dropdown on outside click
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -112,8 +120,6 @@ export default function MembersPage() {
     };
   }, [opsMenuOpen]);
 
-  const deleteMemberMutation = useDeleteMember();
-
   const [filters, setFilters] = useState<MembersFilters>(DEFAULT_FILTERS);
 
   const handleResetFilters = () => setFilters(DEFAULT_FILTERS);
@@ -123,7 +129,7 @@ export default function MembersPage() {
 
   const memberTypeOptions = lookups?.filter((l) => l.type === "member_type") || [];
   const regionOptions = lookups?.filter((l) => l.type === "region") || [];
-  const statusOptions = lookups?.filter((l) => l.type === "object_state") || [];
+  const statusOptions = (lookups?.filter((l) => l.type === "object_state") || []).filter(isDirectoryFilterState);
   const reportStatusOptions = lookups?.filter((l) => l.type === "report_state") || [];
 
   const { data: stats, isLoading: statsLoading } = useMemberStats(filters, memberTypeOptions);
@@ -184,8 +190,16 @@ export default function MembersPage() {
             setClosureModalOpen(true);
           }
         : undefined,
+      onTrash: canSoftDelete
+        ? (row) => {
+            setTrashTargets([
+              { id: row.id, name: row.name || "Unknown", certificateNo: row.certificateNo },
+            ]);
+            setTrashModalOpen(true);
+          }
+        : undefined,
     });
-  }, [router, canTransfer, canMerge, canSplit, canSubmitClosure]);
+  }, [router, canTransfer, canMerge, canSplit, canSubmitClosure, canSoftDelete]);
 
   // Only show member rows — fellowships have their own dedicated page
   const displayRows = useMemo(() => {
@@ -333,22 +347,18 @@ export default function MembersPage() {
     }
   };
 
-  const handleDeleteSelected = async () => {
+  const handleTrashSelected = () => {
     if (selectedIds.length === 0) return;
-    if (!window.confirm(`Delete ${selectedIds.length} selected member(s)?`)) return;
-    try {
-      // Execute deletions in parallel
-      await Promise.all(
-        selectedIds.map((id) => deleteMemberMutation.mutateAsync(id))
-      );
-      // Refresh list to reflect deletions
-      await refetch();
-      // Clear selection
-      setSelectedIds([]);
-    } catch (err) {
-      // Error handling handled by mutation's onError toast
-      console.error("Delete selected failed", err);
-    }
+    const selectedMembers = members
+      .filter((m: any) => selectedIds.includes(m.id))
+      .map((m: any) => ({
+        id: m.id,
+        name: m.name || m.fullName || "Unknown",
+        certificateNo: m.certificateNo,
+      }));
+    if (selectedMembers.length === 0) return;
+    setTrashTargets(selectedMembers);
+    setTrashModalOpen(true);
   };
 
   const updateFilter = (key: keyof MembersFilters, value: any) => {
@@ -365,6 +375,19 @@ export default function MembersPage() {
             <Button variant="outline" size="icon" onClick={() => refetch()} disabled={isFetching} aria-label="Refresh">
               <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
             </Button>
+            {canViewDeleted && (
+              <Button
+                variant="outline"
+                onClick={() => router.push("/members/deleted")}
+                className="text-red-700 dark:text-red-400 border-red-200 dark:border-red-900/60 hover:bg-red-50 dark:hover:bg-red-950/30 gap-1.5"
+              >
+                <Trash2 className="h-4 w-4 text-red-600 dark:text-red-400" />
+                <span>Trash</span>
+                <span className="ml-0.5 rounded-full bg-red-100 dark:bg-red-900/60 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-red-700 dark:text-red-300">
+                  {deletedCount}
+                </span>
+              </Button>
+            )}
             {canCheckDuplicates && (
               <Button
                 variant="outline"
@@ -604,13 +627,14 @@ export default function MembersPage() {
                 Export Selected
               </Button>
             )}
-            {canDeleteMember && (
+            {canSoftDelete && (
               <Button
                 variant="destructive"
                 size="sm"
-                onClick={handleDeleteSelected}
+                onClick={handleTrashSelected}
               >
-                Delete Selected
+                <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                Move to Trash
               </Button>
             )}
           </div>
@@ -726,6 +750,21 @@ export default function MembersPage() {
             setClosureTarget(null);
           }}
           member={closureTarget}
+          onSuccess={() => {
+            refetch();
+            setSelectedIds([]);
+          }}
+        />
+      )}
+
+      {trashModalOpen && (
+        <MoveToTrashModal
+          isOpen={trashModalOpen}
+          onClose={() => {
+            setTrashModalOpen(false);
+            setTrashTargets([]);
+          }}
+          members={trashTargets}
           onSuccess={() => {
             refetch();
             setSelectedIds([]);

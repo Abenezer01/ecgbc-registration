@@ -42,7 +42,10 @@ router.patch(
 router.patch(
   "/:id/restore-inactive",
   StaffAuthMiddleware.verifyStaff,
-  StaffAuthMiddleware.restrictStaff(Permissions.MemberPermission.MEMBER_SOFT_DELETE),
+  StaffAuthMiddleware.restrictAnyStaff([
+    Permissions.MemberPermission.MEMBER_SOFT_DELETE,
+    Permissions.MemberPermission.MEMBER_RESTORE,
+  ]),
   MemberController.restoreDeletedToInactive
 );
 

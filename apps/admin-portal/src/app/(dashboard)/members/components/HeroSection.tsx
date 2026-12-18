@@ -3,6 +3,7 @@
 import React from "react";
 import { Pencil, ShieldAlert } from "lucide-react";
 import { Button, Badge } from "@/components/ui";
+import { getMemberStatusPresentation } from "@/lib/member-status";
 
 interface HeroSectionProps {
   member: any;
@@ -15,6 +16,7 @@ interface HeroSectionProps {
 export function HeroSection({ member, canEdit, canDeactivate, onEdit, onDeactivate }: HeroSectionProps) {
   const m = member as any;
   const initials = (m.name || m.firstName)?.[0]?.toUpperCase() || "?";
+  const statusInfo = getMemberStatusPresentation(m);
 
   return (
     <div className="bg-gradient-to-r from-blue-600 to-indigo-600 rounded-2xl p-8 text-white relative overflow-hidden">
@@ -36,8 +38,8 @@ export function HeroSection({ member, canEdit, canDeactivate, onEdit, onDeactiva
             <h1 className="text-3xl font-bold tracking-tight">
               {m.name || `${m.firstName} ${m.lastName}`}
             </h1>
-            <Badge variant={m.isActive ? "success" : "danger"} className="bg-white/20 text-white border-white/30 hover:bg-white/30">
-              {m.isActive ? "Active" : "Inactive"}
+            <Badge variant={statusInfo.variant} className="bg-white/20 text-white border-white/30 hover:bg-white/30">
+              {statusInfo.label}
             </Badge>
             {m.currentActionState === "MERGED" && (
               <Badge className="bg-amber-500/30 text-amber-200 border-amber-300/40">

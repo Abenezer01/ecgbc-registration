@@ -284,3 +284,56 @@ export const usePreviewCertificateLetter = () => {
   });
 };
 
+export interface DeletedMember extends Member {
+  canHardDelete?: boolean;
+  hardDeleteBlockReasons?: string[];
+}
+
+export function useDeletedMembers({
+  page = 1,
+  pageSize = 20,
+  search = "",
+  enabled = true,
+}: {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  enabled?: boolean;
+} = {}) {
+  const { get } = useApi();
+
+  return useQuery<{ members: DeletedMember[]; total: number; page: number; pageSize: number }>({
+    queryKey: ["deleted-members", page, pageSize, search],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      params.set("page", String(page));
+      params.set("limit", String(pageSize));
+      if (search.trim()) params.set("search", search.trim());
+      const res = await get(`/members/deleted/list?${params.toString()}`);
+      const { data, meta } = extractPaginatedData(res);
+      return {
+        members: ((data as any)?.members ?? []) as DeletedMember[],
+        total: meta?.total ?? 0,
+        page: meta?.page ?? page,
+        pageSize: meta?.limit ?? pageSize,
+      };
+    },
+    enabled,
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useDeletedMembersCount(enabled = true) {
+  const { get } = useApi();
+
+  return useQuery<number>({
+    queryKey: ["deleted-members-count"],
+    queryFn: async () => {
+      const res = await get("/members/deleted/count", {}, { suppressErrorToast: true });
+      return (res as any)?.data?.data?.count ?? 0;
+    },
+    enabled,
+    staleTime: 30_000,
+  });
+}
+

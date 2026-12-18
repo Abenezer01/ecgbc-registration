@@ -6,6 +6,7 @@ import { catchAsync } from "../../../config/error.config";
 import AppError from "../../../shared/errors/app.error";
 import { sendSuccessResponse, sendSuccessResponseWithMessage } from "../../../shared/helpers/response.helper";
 import { logActivity, ActivityAction, ActivityEntity } from "../../../shared/services/activity.service";
+import { isDeletedStateValue } from "../../../shared/helpers/member-state.helper";
 
 /**
  * Login church user
@@ -23,6 +24,7 @@ export const loginChurchUser = catchAsync(
             name: true,
             certificateNo: true,
             councilFellowshipId: true,
+            state: { select: { value: true } },
           },
         },
       },
@@ -34,6 +36,9 @@ export const loginChurchUser = catchAsync(
 
     if (!churchUser.isActive) {
       throw new AppError("Your account is inactive. Please contact administrator.", 403);
+    }
+    if (isDeletedStateValue((churchUser.member as any)?.state?.value)) {
+      throw new AppError("This institution record has been removed or deleted.", 403);
     }
 
     const isPasswordValid = await bcrypt.compare(password, churchUser.password);
@@ -132,6 +137,7 @@ export const refreshChurchToken = catchAsync(
             name: true,
             certificateNo: true,
             councilFellowshipId: true,
+            state: { select: { value: true } },
           },
         },
       },
@@ -143,6 +149,9 @@ export const refreshChurchToken = catchAsync(
 
     if (!churchUser.isActive) {
       throw new AppError("Your account is inactive. Please contact administrator.", 403);
+    }
+    if (isDeletedStateValue((churchUser.member as any)?.state?.value)) {
+      throw new AppError("This institution record has been removed or deleted.", 403);
     }
 
     // Generate new JWT tokens
@@ -212,6 +221,7 @@ export const getAuthenticatedChurchUser = catchAsync(
             certificateNo: true,
             certificateIssuedDate: true,
             councilFellowshipId: true,
+            state: { select: { value: true } },
           },
         },
       },

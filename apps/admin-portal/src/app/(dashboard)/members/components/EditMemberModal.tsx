@@ -11,6 +11,7 @@ import { useDataLookups } from "@/hooks/useDataLookups";
 import { useAuth } from "@/hooks/useAuth";
 import { countries } from "@/lib/countries";
 import { formatApiError, reportClientFormError } from "@/lib/form-errors";
+import { isSelectableRegistrationState } from "@/lib/member-status";
 
 interface EditMemberModalProps {
   open: boolean;
@@ -28,7 +29,7 @@ export function EditMemberModal({ open, onClose, member }: EditMemberModalProps)
 
   const memberTypeOptions = lookups.filter((l) => l.type === "member_type");
   const regionOptions = lookups.filter((l) => l.type === "region");
-  const stateOptions = lookups.filter((l) => l.type === "object_state" && l.value !== "object_state_deleted");
+  const stateOptions = lookups.filter((l) => l.type === "object_state" && isSelectableRegistrationState(l));
   const boardTitleOptions = lookups.filter((l) => l.type === "board_title");
 
   const fellowshipOptions = useMemo(() => {

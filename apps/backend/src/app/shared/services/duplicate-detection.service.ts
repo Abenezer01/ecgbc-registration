@@ -1,4 +1,5 @@
 import prisma from '../../config/db.config';
+import { excludeDeletedMemberStateWhere } from '../helpers/member-state.helper';
 
 export interface DuplicateDetectionPayload {
   excludeMemberId?: string;
@@ -99,6 +100,7 @@ export class DuplicateDetectionService {
       where: {
         AND: [
           { OR: orConditions },
+          excludeDeletedMemberStateWhere,
           payload.excludeMemberId ? { id: { not: payload.excludeMemberId } } : {}
         ]
       },
@@ -205,6 +207,7 @@ export class DuplicateDetectionService {
 
     // 1. Phone number collisions across members and contact persons
     const members = await prisma.member.findMany({
+      where: excludeDeletedMemberStateWhere,
       select: {
         id: true,
         name: true,
@@ -273,7 +276,8 @@ export class DuplicateDetectionService {
     // 2. Board member overlap: BOTH with phone AND without phone (by name)
     const boardMembers = await prisma.boardMember.findMany({
       where: {
-        memberId: { not: null }
+        memberId: { not: null },
+        member: excludeDeletedMemberStateWhere,
       },
       select: {
         id: true,

@@ -2,17 +2,12 @@ import React from "react";
 import { Avatar, Badge, RowActions } from "@/components/ui";
 import type { Column } from "@/components/ui";
 import ActionStateDrawer from "@/components/action-state/ActionStateDrawer";
-import { Eye, ArrowRightLeft, GitMerge, GitFork, AlertTriangle } from "lucide-react";
+import { Eye, ArrowRightLeft, GitMerge, GitFork, AlertTriangle, Trash2 } from "lucide-react";
+import { getMemberStatusPresentation, isDeletedState } from "@/lib/member-status";
 
 function statusBadge(isActive: boolean, stateObj?: any) {
-  // Try to use the state object description if available, fallback to isActive boolean
-  const label = stateObj?.description || (isActive ? "Active" : "Inactive");
-  const isOk = label.toLowerCase() === "active" || isActive;
-  return (
-    <Badge variant={isOk ? "success" : "danger"}>
-      {label}
-    </Badge>
-  );
+  const { label, variant } = getMemberStatusPresentation({ isActive, state: stateObj });
+  return <Badge variant={variant}>{label}</Badge>;
 }
 
 export interface MemberColumnActions {
@@ -20,6 +15,7 @@ export interface MemberColumnActions {
   onMerge?: (member: any) => void;
   onSplit?: (member: any) => void;
   onClosure?: (member: any) => void;
+  onTrash?: (member: any) => void;
   onView?: (member: any) => void;
 }
 
@@ -162,6 +158,17 @@ export function getColumns(actions?: MemberColumnActions): Column<any>[] {
                         icon: AlertTriangle,
                         variant: "warning" as const,
                         onClick: () => actions.onClosure!(row),
+                      },
+                    ]
+                  : []),
+                ...(actions.onTrash && !isDeletedState(row.state)
+                  ? [
+                      {
+                        key: "trash",
+                        label: "Move to Trash",
+                        icon: Trash2,
+                        variant: "destructive" as const,
+                        onClick: () => actions.onTrash!(row),
                       },
                     ]
                   : []),

@@ -16,6 +16,12 @@ import { autoPopulateMissingContactPersonForMember } from "../../../shared/servi
 import { CertificateLetterService } from "../../../shared/services/certificate-letter.service";
 import { staffHasPermission } from "../../auth/middlewares/auth.middleware";
 import { MemberPermission } from "../../permission/enums/permission.enum";
+import {
+  getDeletedStateIds,
+  getHardDeleteEligibilityMap,
+  isDeletedStateValue,
+  resolveDeletedStateLookup,
+} from "../../../shared/helpers/member-state.helper";
 
 // Helper to get allowed ministry fellowship IDs for current staff by email
 async function getAllowedMinistryIdsByEmail(email: string): Promise<string[]> {
@@ -78,12 +84,10 @@ export const getAllInactiveMembers = catchAsync(async (req: Request, res: Respon
 
   console.log(`getAllInactiveMembers: isAdmin=${isAdmin}, user email=${reqAny.staff?.email}`);
 
-  const [inactiveState, deletedState] = await Promise.all([
+  const [inactiveState, deletedStateIds] = await Promise.all([
     prisma.dataLookup.findFirst({ where: { value: CommonObjectState.IN_ACTIVE } }) as unknown as Promise<DataLookup>,
-    prisma.dataLookup.findFirst({ where: { value: CommonObjectState.DELETED } }) as unknown as Promise<DataLookup>
+    getDeletedStateIds(),
   ]);
-
-  console.log(`getAllInactiveMembers: inactiveState=${inactiveState?.id}, deletedState=${deletedState?.id}`);
 
   let where: any = {
     AND: [
@@ -93,7 +97,7 @@ export const getAllInactiveMembers = catchAsync(async (req: Request, res: Respon
           { stateId: inactiveState?.id }
         ]
       },
-      deletedState ? { stateId: { not: deletedState.id } } : {}
+      deletedStateIds.length > 0 ? { stateId: { notIn: deletedStateIds } } : {}
     ]
   };
   console.log(`getAllInactiveMembers: where clause:`, JSON.stringify(where, null, 2));
@@ -137,9 +141,9 @@ export const getInactiveCount = catchAsync(async (req: Request, res: Response) =
   const reqAny = req as any;
   const isAdmin = !!reqAny.isAdminRole;
 
-  const [inactiveState, deletedState] = await Promise.all([
+  const [inactiveState, deletedStateIds] = await Promise.all([
     prisma.dataLookup.findFirst({ where: { value: CommonObjectState.IN_ACTIVE } }) as unknown as Promise<DataLookup>,
-    prisma.dataLookup.findFirst({ where: { value: CommonObjectState.DELETED } }) as unknown as Promise<DataLookup>
+    getDeletedStateIds(),
   ]);
 
   let where: any = {
@@ -150,7 +154,7 @@ export const getInactiveCount = catchAsync(async (req: Request, res: Response) =
           { stateId: inactiveState?.id }
         ]
       },
-      deletedState ? { stateId: { not: deletedState.id } } : {}
+      deletedStateIds.length > 0 ? { stateId: { notIn: deletedStateIds } } : {}
     ]
   };
   if (!isAdmin) {
@@ -564,7 +568,7 @@ export const updateMember = catchAsync(
 
     let currentMember = await prisma.member.findUnique({
       where: { id: memberId },
-      include: { contactPerson: true },
+      include: { contactPerson: true, state: true },
     });
     if (!currentMember) {
       return next(
@@ -594,7 +598,36 @@ export const updateMember = catchAsync(
       updatedData.typeId = typeId;
     }
     if (regionId) updatedData.regionId = regionId;
-    if (stateId) updatedData.stateId = stateId;
+    if (stateId) {
+      const targetState = await prisma.dataLookup.findUnique({
+        where: { id: stateId },
+      });
+      if (!targetState) {
+        return next(new AppError("Invalid member state", 400));
+      }
+      if (
+        isDeletedStateValue(targetState.value) &&
+        !isDeletedStateValue(currentMember.state?.value)
+      ) {
+        return next(
+          new AppError(
+            "Use the Move to Trash action to mark a member as Deleted.",
+            400
+          )
+        );
+      }
+      updatedData.stateId = stateId;
+      if (targetState.value === CommonObjectState.ACTIVE) {
+        updatedData.isActive = true;
+        updatedData.reasonForInactive = null;
+      } else if (
+        targetState.value === CommonObjectState.DRAFT ||
+        targetState.value === CommonObjectState.IN_ACTIVE ||
+        isDeletedStateValue(targetState.value)
+      ) {
+        updatedData.isActive = false;
+      }
+    }
     if (name) updatedData.name = name;
     if (nameEn !== undefined) updatedData.nameEn = nameEn;
     updatedData.email = email;
@@ -879,11 +912,11 @@ export const verifyCertificatePublic = catchAsync(
 
     const member = await prisma.member.findUnique({
       where: { certificateNo },
-      include: { councilFellowship: true },
+      include: { councilFellowship: true, state: true },
     });
 
-    if (!member) {
-      return sendSuccessResponse(res, { isValid: false, message: "Certificate not found" });
+    if (!member || !member.isActive || isDeletedStateValue(member.state?.value)) {
+      return sendSuccessResponse(res, { isValid: false, message: "Certificate not found or revoked" });
     }
 
     sendSuccessResponse(res, {
@@ -918,81 +951,102 @@ export const checkCertificateNumber = catchAsync(
 
 export const getDeletedCount = catchAsync(async (req: Request, res: Response) => {
   const reqAny = req as any;
-  // Ensure only super admin can access this count if needed, or stick to RBAC
-  if (!reqAny.isAdminRole) {
-    // If you want to restrict it completely to SuperAdmin:
-     // return next(new AppError("Access denied", 403));
-     // If you want to allow it but return 0 or scoped count:
-  }
-  
-  // Assuming "DELETED" state is tracked. 
-  // NOTE: You need to make sure 'object_state_deleted' exists in your DataLookup
-  const deletedState = await prisma.dataLookup.findFirst({
-    where: { value: CommonObjectState.DELETED },
-  });
+  const isAdmin = !!reqAny.isAdminRole;
+  const deletedStateIds = await getDeletedStateIds();
 
-  if (!deletedState) {
+  if (deletedStateIds.length === 0) {
     return sendSuccessResponse(res, { count: 0 });
   }
 
-  let where: any = {
-    stateId: deletedState.id
+  const where: any = {
+    stateId: { in: deletedStateIds },
   };
+  if (!isAdmin) {
+    const allowedFellowshipIds: string[] = reqAny.rbac?.allowedFellowshipIds ?? [];
+    if (allowedFellowshipIds.length > 0) {
+      where.councilFellowshipId = { in: allowedFellowshipIds };
+    } else {
+      where.id = { in: [] };
+    }
+  }
 
   const count = await prisma.member.count({ where });
   sendSuccessResponse(res, { count });
 });
 
 export const permanentlyDeleteMember = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
-  // Use assertAccessToMember or custom logic. 
-  // Typically "permanent delete" (trash) might be restricted to Admins or specific permissions
-  // await assertAccessToMember(req, req.params.id); 
-  
-  const { id } = req.params;
-  const deletedState = await prisma.dataLookup.findFirst({
-    where: { value: CommonObjectState.DELETED },
-  }) as unknown as DataLookup;
-  
-  if (!deletedState) {
-      return next(new AppError("Deleted state not configured in system", 500));
-  }
+  await assertAccessToMember(req, req.params.id);
 
-  console.log('Permanently deleting member:', id);
-  console.log('Target Deleted State:', deletedState.id, deletedState.value);
+  const { id } = req.params;
+  const deletedState = await resolveDeletedStateLookup();
+
+  if (!deletedState) {
+    return next(new AppError("Deleted state not configured in system", 500));
+  }
 
   const currentMember = await prisma.member.findUnique({
     where: { id },
-    select: { reasonForInactive: true },
+    include: { state: true },
+  });
+  if (!currentMember) {
+    return next(new AppError(`Member with ID ${id} not found`, 404));
+  }
+  if (isDeletedStateValue(currentMember.state?.value)) {
+    return next(new AppError("Member is already in Trash (Deleted).", 400));
+  }
+
+  const reasonForInactive =
+    typeof req.body?.reason === "string" && req.body.reason.trim()
+      ? req.body.reason.trim()
+      : currentMember.reasonForInactive || "Moved to trash";
+
+  const staffId = (req as any).staff?.id as string | undefined;
+
+  const member = await prisma.$transaction(async (tx) => {
+    const updated = await tx.member.update({
+      where: { id },
+      data: {
+        isActive: false,
+        stateId: deletedState.id,
+        reasonForInactive,
+      },
+      include: {
+        boardMembers: { include: { title: true } },
+        type: true,
+        previousType: true,
+        state: true,
+        region: true,
+        reports: true,
+        councilFellowship: true,
+      },
+    });
+
+    await tx.churchUser.updateMany({
+      where: { memberId: id, isActive: true },
+      data: { isActive: false },
+    });
+
+    if (staffId) {
+      await tx.actionState.create({
+        data: {
+          entityType: "MEMBER",
+          entityId: id,
+          state: "DELETED",
+          note: reasonForInactive,
+          performedBy: staffId,
+        },
+      });
+    }
+
+    return updated;
   });
 
-  const reasonForInactive = req.body.reason || currentMember?.reasonForInactive || "Moved to trash";
-
-  const member = await prisma.member.update({
-    where: { id },
-    data: {
-      isActive: false, 
-      stateId: deletedState.id,
-      reasonForInactive,
-    },
-    include: {
-      boardMembers: { include: { title: true } },
-      type: true,
-      previousType: true,
-      state: true,
-      region: true,
-      reports: true,
-      councilFellowship: true,
-    },
-  });
-  console.log('Member updated:', member.id, member.stateId);
-
-  // Log activity
   await logActivity({
-    action: ActivityAction.UPDATE,
+    action: ActivityAction.DELETE,
     entity: ActivityEntity.MEMBER,
     entityId: member.id,
-    description: `Permanently deleted member ${member.name}`,
-    metadata: { memberId: member.id, reasonForInactive },
+    description: `Moved member ${member.name} to Trash (${reasonForInactive})`,
+    metadata: { memberId: member.id, reasonForInactive, softDelete: true },
   }, req);
 
   res.status(200).json({
@@ -1003,45 +1057,90 @@ export const permanentlyDeleteMember = catchAsync(async (req: Request, res: Resp
 
 // Get Deleted members (paginated)
 export const getDeletedMembers = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
-  const { page = 1, limit = 10 } = req.query as any;
-  
-  const deletedState = await prisma.dataLookup.findFirst({
-    where: { value: CommonObjectState.DELETED },
-  });
+  const reqAny = req as any;
+  const isAdmin = !!reqAny.isAdminRole;
+  const { page = 1, limit = 10, _search, search } = req.query as any;
+  const searchTerm = typeof (_search ?? search) === "string" ? (_search ?? search).trim() : "";
 
-  if (!deletedState) {
-     return sendSuccessResponse(res, { members: [], meta: { page: 1, limit: 10, total: 0, totalPages: 0 } });
+  const deletedStateIds = await getDeletedStateIds();
+  if (deletedStateIds.length === 0) {
+    return sendPaginatedResponse(res, { members: [] }, { page: 1, limit: Number(limit), total: 0, totalPages: 0 });
   }
 
-  let where: any = {
-    stateId: deletedState.id
+  const where: any = {
+    stateId: { in: deletedStateIds },
   };
-
-  const members = await prisma.member.findMany({
-    where,
-    skip: (Number(page) - 1) * Number(limit),
-    take: Number(limit),
-    include: {
-      type: true,
-      boardMembers: { include: { title: true } },
-      previousType: true,
-      state: true,
-      region: true,
-      reports: true,
+  if (!isAdmin) {
+    const allowedFellowshipIds: string[] = reqAny.rbac?.allowedFellowshipIds ?? [];
+    if (allowedFellowshipIds.length > 0) {
+      where.councilFellowshipId = { in: allowedFellowshipIds };
+    } else {
+      where.id = { in: [] };
     }
+  }
+  if (searchTerm) {
+    where.OR = [
+      { name: { contains: searchTerm } },
+      { nameEn: { contains: searchTerm } },
+      { certificateNo: { contains: searchTerm } },
+      { city: { contains: searchTerm } },
+    ];
+  }
+
+  const pageNum = Math.max(1, Number(page) || 1);
+  const limitNum = Math.min(100, Math.max(1, Number(limit) || 10));
+
+  const [members, total] = await Promise.all([
+    prisma.member.findMany({
+      where,
+      skip: (pageNum - 1) * limitNum,
+      take: limitNum,
+      orderBy: { updatedAt: "desc" },
+      include: {
+        type: true,
+        boardMembers: { include: { title: true } },
+        previousType: true,
+        state: true,
+        region: true,
+        reports: true,
+        councilFellowship: true,
+      },
+    }),
+    prisma.member.count({ where }),
+  ]);
+
+  const eligibilityMap = await getHardDeleteEligibilityMap(members.map((m) => m.id));
+  const enriched = members.map((m) => {
+    const elig = eligibilityMap.get(m.id) ?? { canHardDelete: true, blockReasons: [] };
+    return {
+      ...m,
+      canHardDelete: elig.canHardDelete,
+      hardDeleteBlockReasons: elig.blockReasons,
+    };
   });
 
-  const total = await prisma.member.count({
-    where,
-  });
-
-  sendPaginatedResponse(res, { members }, { page: Number(page), limit: Number(limit), total, totalPages: Math.ceil(total / Number(limit)) });
+  sendPaginatedResponse(
+    res,
+    { members: enriched },
+    { page: pageNum, limit: limitNum, total, totalPages: Math.ceil(total / limitNum) }
+  );
 });
 
 export const restoreDeletedToInactive = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
   await assertAccessToMember(req, req.params.id);
   const { id } = req.params;
-  
+
+  const existing = await prisma.member.findUnique({
+    where: { id },
+    include: { state: true },
+  });
+  if (!existing) {
+    return next(new AppError(`Member with ID ${id} not found`, 404));
+  }
+  if (!isDeletedStateValue(existing.state?.value)) {
+    return next(new AppError("Member is not in Trash (Deleted).", 400));
+  }
+
   const inactiveState = await prisma.dataLookup.findFirst({
     where: { value: CommonObjectState.IN_ACTIVE },
   }) as unknown as DataLookup;
@@ -1050,61 +1149,107 @@ export const restoreDeletedToInactive = catchAsync(async (req: Request, res: Res
     return next(new AppError("Inactive state configuration missing", 500));
   }
 
-  const member = await prisma.member.update({
-    where: { id },
-    data: {
-      isActive: false, // Remains false as it is inactive
-      stateId: inactiveState.id, 
-      reasonForInactive: "Restored from Deleted Records",
-    },
-    include: {
-      type: true,
-      state: true,
-    },
+  const staffId = (req as any).staff?.id as string | undefined;
+  const restoreNote =
+    typeof req.body?.reason === "string" && req.body.reason.trim()
+      ? req.body.reason.trim()
+      : "Restored from Trash to Inactive";
+
+  const member = await prisma.$transaction(async (tx) => {
+    const updated = await tx.member.update({
+      where: { id },
+      data: {
+        isActive: false,
+        stateId: inactiveState.id,
+        reasonForInactive: restoreNote,
+      },
+      include: {
+        type: true,
+        state: true,
+        councilFellowship: true,
+      },
+    });
+
+    if (staffId) {
+      await tx.actionState.create({
+        data: {
+          entityType: "MEMBER",
+          entityId: id,
+          state: "RESTORED_FROM_TRASH",
+          note: restoreNote,
+          performedBy: staffId,
+        },
+      });
+    }
+
+    return updated;
   });
 
-  // Log activity
   await logActivity({
     action: ActivityAction.UPDATE,
     entity: ActivityEntity.MEMBER,
     entityId: member.id,
-    description: `Restored deleted member ${member.name} to inactive`,
+    description: `Restored deleted member ${member.name} from Trash to Inactive`,
     metadata: { memberId: member.id, name: member.name },
   }, req);
 
   sendSuccessResponse(res, { member });
 });
 
-// Hard delete member (permanently remove from database)
+// Hard delete member (two-stage: only permitted for records already in Trash without financial/lineage locks)
 export const hardDeleteMember = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
-    const { id } = req.params;
-    
-    // Check if member exists
-    const member = await prisma.member.findUnique({ where: { id } });
-    if (!member) {
-        return next(new AppError("Member not found", 404));
-    }
+  await assertAccessToMember(req, req.params.id);
+  const { id } = req.params;
 
-    // Delete related records manually because Cascade is not enabled in schema
-    await prisma.boardMember.deleteMany({ where: { memberId: id } });
-    await prisma.report.deleteMany({ where: { memberId: id } });
-    await prisma.file.deleteMany({ where: { memberId: id } });
-    
-    // Delete the member
-    await prisma.member.delete({
-      where: { id },
-    });
+  const member = await prisma.member.findUnique({
+    where: { id },
+    include: { state: true },
+  });
+  if (!member) {
+    return next(new AppError("Member not found", 404));
+  }
 
-    // Log activity
-    await logActivity({
-      action: ActivityAction.DELETE,
-      entity: ActivityEntity.MEMBER,
-      entityId: id,
-      description: `Hard deleted member ${member.name}`,
-      metadata: { memberId: id, name: member.name },
-    }, req);
+  if (!isDeletedStateValue(member.state?.value)) {
+    return next(
+      new AppError(
+        "Move this member to Trash (Deleted) before permanently deleting it.",
+        400
+      )
+    );
+  }
 
-    sendSuccessResponse(res, null, 204);
+  const eligibilityMap = await getHardDeleteEligibilityMap([id]);
+  const elig = eligibilityMap.get(id);
+  if (elig && !elig.canHardDelete) {
+    return next(
+      new AppError(
+        `Cannot permanently delete member with protected history (${elig.blockReasons.join(", ")}). Keep it in Trash instead.`,
+        409
+      )
+    );
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.reportingFee.deleteMany({ where: { memberId: id } });
+    await tx.contactPerson.deleteMany({ where: { memberId: id } });
+    await tx.churchUser.deleteMany({ where: { memberId: id } });
+    await tx.memberClosureRequest.deleteMany({ where: { memberId: id } });
+    await tx.boardMember.deleteMany({ where: { memberId: id } });
+    await tx.report.deleteMany({ where: { memberId: id } });
+    await tx.file.deleteMany({ where: { memberId: id } });
+    await tx.actionState.deleteMany({ where: { entityType: "MEMBER", entityId: id } });
+    await tx.member.delete({ where: { id } });
+  });
+
+  await logActivity({
+    action: ActivityAction.DELETE,
+    entity: ActivityEntity.MEMBER,
+    entityId: id,
+    description: `Hard deleted member ${member.name}`,
+    metadata: { memberId: id, name: member.name, hardDelete: true },
+  }, req);
+
+  sendSuccessResponse(res, null, 204);
 });
 
 export const toggleBoardMemberStatus = catchAsync(

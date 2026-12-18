@@ -19,16 +19,21 @@ import {
   RotateCcw,
   Loader2,
   CheckCircle2,
-  Shield
+  Shield,
+  Trash2
 } from "lucide-react";
 import { Button, Modal, ModalFooter, FormField, Input, Badge } from "@/components/ui";
 import { useMember } from "@/hooks/useMembers";
 import { useAuth } from "@/hooks/useAuth";
 import { PERMISSIONS } from "@/lib/permissions";
+import { isDeletedState } from "@/lib/member-status";
+import { useRestoreDeletedMember } from "@/hooks/useDeleteMember";
 import { useMemberProfileTabs } from "../../components/useMemberProfileTabs";
 import { useMemberClosureRequests, ClosureRequestItem } from "@/hooks/useClosureRequests";
 import { VoluntaryClosureModal } from "../../components/VoluntaryClosureModal";
 import { ReviewClosureModal } from "../../components/ReviewClosureModal";
+import { MoveToTrashModal } from "../../components/MoveToTrashModal";
+import { PermanentDeleteModal } from "../../components/PermanentDeleteModal";
 import api from "@/lib/api";
 import { toast } from "react-hot-toast";
 import { useQueryClient } from "@tanstack/react-query";
@@ -42,11 +47,22 @@ export default function SettingsPage() {
   const { hasPermission } = useAuth();
   const { data: closureRequests = [], refetch: refetchClosures } = useMemberClosureRequests(id);
 
-  const { visibleTabs, canReviewClosure, canSubmitClosure, canDeactivate, canRestore } = useMemberProfileTabs(id);
+  const {
+    visibleTabs,
+    canReviewClosure,
+    canSubmitClosure,
+    canDeactivate,
+    canRestore,
+    canSoftDelete,
+    canHardDelete,
+  } = useMemberProfileTabs(id);
+  const { mutateAsync: restoreFromTrash, isPending: restoringFromTrash } = useRestoreDeletedMember();
 
   const [closureModalOpen, setClosureModalOpen] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [selectedRequest, setSelectedRequest] = useState<ClosureRequestItem | null>(null);
+  const [trashModalOpen, setTrashModalOpen] = useState(false);
+  const [hardDeleteOpen, setHardDeleteOpen] = useState(false);
 
   // Manual deactivation modal state
   const [manualDeactivateOpen, setManualDeactivateOpen] = useState(false);
@@ -112,7 +128,8 @@ export default function SettingsPage() {
   }
 
   const m = member as any;
-  const isClosed = !m.isActive || m.currentActionState === "VOLUNTARILY_CLOSED";
+  const isDeleted = isDeletedState(m.state);
+  const isClosed = !isDeleted && (!m.isActive || m.currentActionState === "VOLUNTARILY_CLOSED");
 
   return (
     <>
@@ -221,8 +238,60 @@ export default function SettingsPage() {
             </div>
           )}
 
-          {/* SECTION 2: CLOSED / ARCHIVED STATE */}
-          {isClosed ? (
+          {/* SECTION 2: TRASH / CLOSED / ACTIVE LIFECYCLE */}
+          {isDeleted ? (
+            <div className="bg-red-50 dark:bg-red-950/20 border-2 border-red-200 dark:border-red-900/60 rounded-2xl p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <Trash2 className="h-6 w-6 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                  <div>
+                    <h3 className="text-base font-bold text-red-900 dark:text-red-200 flex items-center gap-2">
+                      Record in Trash
+                      <Badge variant="danger">Deleted</Badge>
+                    </h3>
+                    <p className="text-xs text-red-700/90 dark:text-red-300/90 mt-1 max-w-xl leading-relaxed">
+                      This member is currently marked as <strong>Deleted</strong>. It is hidden from the active directory, reporting cycles, duplicate checks, public certificate verification, and Church Portal sign-in.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {(canSoftDelete || canRestore) && (
+                    <Button
+                      variant="outline"
+                      disabled={restoringFromTrash}
+                      onClick={async () => {
+                        if (!window.confirm(`Restore "${m.name}" from Trash to Inactive status for review?`)) return;
+                        await restoreFromTrash({ id: m.id });
+                      }}
+                      className="text-emerald-700 dark:text-emerald-400 border-emerald-300 dark:border-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/20"
+                    >
+                      {restoringFromTrash ? (
+                        <Loader2 className="animate-spin mr-1.5 h-4 w-4" />
+                      ) : (
+                        <RotateCcw className="mr-1.5 h-4 w-4" />
+                      )}
+                      Restore to Inactive
+                    </Button>
+                  )}
+                  {canHardDelete && (
+                    <Button
+                      variant="danger"
+                      onClick={() => setHardDeleteOpen(true)}
+                    >
+                      <Trash2 className="mr-1.5 h-4 w-4" />
+                      Delete Permanently
+                    </Button>
+                  )}
+                </div>
+              </div>
+              {m.reasonForInactive && (
+                <div className="p-3.5 rounded-xl bg-white/90 dark:bg-zinc-900/70 border border-red-200 dark:border-red-900/50 text-xs">
+                  <span className="font-semibold text-zinc-700 dark:text-zinc-300">Deletion Reason:</span>
+                  <p className="text-zinc-600 dark:text-zinc-400 mt-1">{m.reasonForInactive}</p>
+                </div>
+              )}
+            </div>
+          ) : isClosed ? (
             <div className="bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-6 space-y-4">
               <div className="flex items-start justify-between gap-4">
                 <div className="flex items-start gap-3">
@@ -344,6 +413,29 @@ export default function SettingsPage() {
               )}
             </div>
           )}
+
+          {/* DANGER ZONE: MOVE TO TRASH */}
+          {!isDeleted && canSoftDelete && (
+            <div className="bg-zinc-50 dark:bg-zinc-900/60 border border-red-200/80 dark:border-red-900/50 rounded-2xl p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div className="space-y-1 max-w-xl">
+                <h3 className="text-base font-semibold text-red-700 dark:text-red-400 flex items-center gap-2">
+                  <Trash2 className="h-5 w-5" />
+                  Move to Trash (Deleted Status)
+                </h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                  Use Trash only for duplicate, test, or mistakenly created records (for closed churches, use Voluntary Closure or Deactivation above). Moving to Trash removes the record from active operations while remaining reversible.
+                </p>
+              </div>
+              <Button
+                variant="danger"
+                onClick={() => setTrashModalOpen(true)}
+                className="shrink-0 font-semibold text-xs"
+              >
+                <Trash2 className="mr-1.5 h-4 w-4" />
+                Move to Trash
+              </Button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -373,6 +465,25 @@ export default function SettingsPage() {
           refetchClosures();
           queryClient.invalidateQueries({ queryKey: ["member", id] });
           queryClient.invalidateQueries({ queryKey: ["members"] });
+        }}
+      />
+
+      <MoveToTrashModal
+        isOpen={trashModalOpen}
+        onClose={() => setTrashModalOpen(false)}
+        members={[{ id: m.id, name: m.name, certificateNo: m.certificateNo }]}
+        onSuccess={() => {
+          queryClient.invalidateQueries({ queryKey: ["member", id] });
+          queryClient.invalidateQueries({ queryKey: ["members"] });
+        }}
+      />
+
+      <PermanentDeleteModal
+        isOpen={hardDeleteOpen}
+        onClose={() => setHardDeleteOpen(false)}
+        member={{ id: m.id, name: m.name, certificateNo: m.certificateNo }}
+        onSuccess={() => {
+          router.push("/members/deleted");
         }}
       />
 

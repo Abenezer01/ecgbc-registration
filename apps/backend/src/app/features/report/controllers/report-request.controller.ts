@@ -4,6 +4,7 @@ import { catchAsync } from "../../../config/error.config";
 import AppError from "../../../shared/errors/app.error";
 import { sendSuccessResponse, sendPaginatedResponse } from "../../../shared/helpers/response.helper";
 import { calculateExpectedFeeForMember } from "../../finance/services/fee-resolver.service";
+import { excludeDeletedMemberStateWhere } from "../../../shared/helpers/member-state.helper";
 import { submittedReportStatusWhere } from "../enums/report-status.enum";
 import {
   buildMemberFellowshipWhere,
@@ -103,9 +104,10 @@ export const getReportRequest = catchAsync(
       .map((r) => (r.memberId ? r.memberId : null))
       .filter(Boolean) as string[];
 
-    // Members who have not submitted a report for this request (active members within scope)
+    // Members who have not submitted a report for this request (active non-deleted members within scope)
     const notReportedWhere: any = {
       isActive: true,
+      ...excludeDeletedMemberStateWhere,
       ...(memberFellowshipWhere || {}),
     };
     if (reportedMemberIds.length > 0) {
