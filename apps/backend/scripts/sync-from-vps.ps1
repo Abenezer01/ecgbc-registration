@@ -304,11 +304,45 @@ function Sync-LatestDbDump {
     return $localGz
 }
 
+function Ensure-DockerEngineReady {
+    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+        throw "Docker CLI not found. Install Docker Desktop first."
+    }
+
+    & docker info --format "{{.ServerVersion}}" 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) { return }
+
+    $candidates = @(
+        (Join-Path $env:ProgramFiles "Docker\Docker\Docker Desktop.exe"),
+        (Join-Path $env:LOCALAPPDATA "Programs\Docker\Docker\Docker Desktop.exe")
+    )
+    $dockerExe = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if ($dockerExe) {
+        Add-LogNote "Docker Engine not ready; starting Docker Desktop ($dockerExe) and waiting up to 120s..."
+        Start-Process -FilePath $dockerExe | Out-Null
+    } else {
+        Add-LogNote "Docker Engine not ready; waiting up to 120s for Docker Desktop..."
+    }
+
+    for ($i = 0; $i -lt 60; $i++) {
+        Start-Sleep -Seconds 2
+        & docker info --format "{{.ServerVersion}}" 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            Add-LogNote "Docker Engine ready."
+            return
+        }
+    }
+
+    throw "Docker Desktop daemon is not running or failed to become ready within 120s."
+}
+
 function Restore-LocalDockerDb([string]$GzPath) {
     if ($SkipDbRestore) {
         Add-LogNote "SkipDbRestore specified; skipping local Docker DB load."
         return
     }
+
+    Ensure-DockerEngineReady
 
     $composeFile = Join-Path $ComposeDir "docker-compose.local.yml"
     if (-not (Test-Path -LiteralPath $composeFile)) {
