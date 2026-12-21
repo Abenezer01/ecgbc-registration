@@ -26,7 +26,7 @@ export function formatApiError(
   const backendErrors = err?.response?.data?.errors;
   const totalBytes = options?.totalBytes ?? 0;
 
-  if (status === 413 || (!err?.response && totalBytes > 20 * 1024 * 1024)) {
+  if (status === 413 || (!err?.response && totalBytes > 30 * 1024 * 1024)) {
     const sizeText = totalBytes > 0 ? ` (${formatTransferBytes(totalBytes)})` : "";
     return `Upload rejected (413 Request Entity Too Large): total payload${sizeText} exceeds the server proxy limit. Reduce file sizes or upload in smaller batches, or increase nginx client_max_body_size.`;
   }

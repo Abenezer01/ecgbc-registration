@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction, RequestHandler } from "express";
 import AppError from "../shared/errors/app.error";
 import { logFormError } from "../shared/services/form-error-logger.service";
+import { MAX_UPLOAD_FILE_SIZE_MB } from "./multer.config";
 
 export const catchAsync =
   (controller: RequestHandler) =>
@@ -29,7 +30,7 @@ export const errorController = (
     err = new AppError(`${err.meta?.modelName || "Record"} already exists`, 409);
   } else if (isMulter) {
     if (err.code === "LIMIT_FILE_SIZE") {
-      err = new AppError("Uploaded file exceeds the 20MB per-file size limit.", 400);
+      err = new AppError(`Uploaded file exceeds the ${MAX_UPLOAD_FILE_SIZE_MB}MB per-file size limit.`, 400);
     } else if (err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE") {
       err = new AppError("Too many files or unexpected upload field. Maximum allowed is 20 files.", 400);
     } else {

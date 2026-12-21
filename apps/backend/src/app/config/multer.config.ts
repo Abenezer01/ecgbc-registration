@@ -3,6 +3,9 @@ import path from "path";
 import { v4 as uuidv4 } from "uuid";
 import AppError from "../shared/errors/app.error";
 
+export const MAX_UPLOAD_FILE_SIZE_MB = 30;
+export const MAX_UPLOAD_FILE_SIZE_BYTES = 1024 * 1024 * MAX_UPLOAD_FILE_SIZE_MB;
+
 export const RESOURCES = {
   AVATAR: "AVATAR",
   REPORT: "REPORT",
@@ -101,8 +104,8 @@ export const multerConfig = (
   const upload = multer({
     storage,
     limits: {
-      fileSize: 1024 * 1024 * 20, // 20 MB
-      fieldSize: 1024 * 1024 * 20, // 20 MB
+      fileSize: MAX_UPLOAD_FILE_SIZE_BYTES,
+      fieldSize: MAX_UPLOAD_FILE_SIZE_BYTES,
     },
     fileFilter: function (req, file, cb) {
       // Validate MIME type
@@ -154,8 +157,8 @@ export function createReportUploadMiddleware() {
   const upload = multer({
     storage,
     limits: {
-      fileSize: 1024 * 1024 * 20, // 20 MB
-      fieldSize: 1024 * 1024 * 20,
+      fileSize: MAX_UPLOAD_FILE_SIZE_BYTES,
+      fieldSize: MAX_UPLOAD_FILE_SIZE_BYTES,
     },
     fileFilter: (_req, file, cb) => {
       const ext = path.extname(file.originalname).toLowerCase();
