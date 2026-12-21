@@ -242,8 +242,12 @@ function Test-GzipFile([string]$PathToGz) {
 function Get-LatestRemoteBackupName {
     $list = & rclone lsf $RemoteBackups --files-only --include "*.sql.gz" 2>$null
     if ($LASTEXITCODE -ne 0 -or -not $list) { return $null }
-    # Sort descending lexicographically (filenames carry YYYYMMDD-HHMMSS)
-    return ($list | Sort-Object -Descending | Select-Object -First 1)
+    # Sort by embedded YYYYMMDD-HHMMSS timestamp so predeploy/manual/daily compare chronologically
+    return ($list | Sort-Object -Descending -Property @{
+        Expression = { if ($_ -match '(\d{8}-\d{6})') { $Matches[1] } else { "" } }
+    }, @{
+        Expression = { $_ }
+    } | Select-Object -First 1)
 }
 
 function Sync-LatestDbDump {
