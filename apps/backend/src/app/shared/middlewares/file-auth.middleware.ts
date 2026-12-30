@@ -3,6 +3,7 @@ import jwt, { JwtPayload } from "jsonwebtoken";
 import path from "path";
 import fs from "fs";
 import AppError from "../errors/app.error";
+import { resolveProtectedFileForServing } from "../services/file-preview.service";
 
 /**
  * Middleware to authenticate requests for sensitive documents (reports, registration attachments)
@@ -53,9 +54,10 @@ export const authenticateFileAccess = (
 };
 
 /**
- * Controller to securely stream protected files with strict path traversal prevention
+ * Controller to securely stream protected files with strict path traversal prevention,
+ * optional fast compressed previews (?preview=1), and private browser caching.
  */
-export const serveProtectedFile = (
+export const serveProtectedFile = async (
   req: Request,
   res: Response,
   next: NextFunction
@@ -85,25 +87,58 @@ export const serveProtectedFile = (
     return next(new AppError("The requested file was not found", 404));
   }
 
-  // Prevent MIME-sniffing while allowing authenticated portals to embed PDFs in FileViewer
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.removeHeader("X-Frame-Options");
-  const envOrigins = (process.env.ALLOWED_ORIGINS || "")
-    .split(",")
-    .map((o) => o.trim().replace(/\/$/, ""))
-    .filter(Boolean);
-  const frameAncestors = [
-    "'self'",
-    "https://registration.ecgbc.org",
-    "https://mychurch.ecgbc.org",
-    "https://staging-registration.ecgbc.org",
-    "https://staging-mychurch.ecgbc.org",
-    ...(process.env.NODE_ENV === "development"
-      ? ["http://localhost:3000", "http://localhost:3001", "http://localhost:3002"]
-      : []),
-    ...envOrigins,
-  ].join(" ");
-  res.setHeader("Content-Security-Policy", `frame-ancestors ${frameAncestors}`);
+  const isDownload = req.query.download === "1" || req.query.download === "true";
+  const wantPreview = !isDownload && (req.query.preview === "1" || req.query.preview === "true");
 
-  return res.sendFile(targetPath);
+  try {
+    const resolved = await resolveProtectedFileForServing(
+      targetPath,
+      type,
+      safeFilename,
+      wantPreview
+    );
+
+    // Prevent MIME-sniffing while allowing authenticated portals to embed PDFs in FileViewer
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.removeHeader("X-Frame-Options");
+    const envOrigins = (process.env.ALLOWED_ORIGINS || "")
+      .split(",")
+      .map((o) => o.trim().replace(/\/$/, ""))
+      .filter(Boolean);
+    const frameAncestors = [
+      "'self'",
+      "https://registration.ecgbc.org",
+      "https://mychurch.ecgbc.org",
+      "https://staging-registration.ecgbc.org",
+      "https://staging-mychurch.ecgbc.org",
+      ...(process.env.NODE_ENV === "development"
+        ? ["http://localhost:3000", "http://localhost:3001", "http://localhost:3002"]
+        : []),
+      ...envOrigins,
+    ].join(" ");
+    res.setHeader("Content-Security-Policy", `frame-ancestors ${frameAncestors}`);
+
+    // Enable private browser caching (eliminates redundant re-fetches during review)
+    res.setHeader("Cache-Control", "private, max-age=3600");
+    res.setHeader("Vary", "Authorization, Origin");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.setHeader("X-Original-Size", String(resolved.originalSize));
+    res.setHeader("X-Preview-Mode", resolved.previewApplied ? "preview" : "original");
+
+    if (resolved.contentType) {
+      res.type(resolved.contentType);
+    }
+
+    if (isDownload) {
+      const asciiName = safeFilename.replace(/["\\\r\n]/g, "_");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeFilename)}`
+      );
+    }
+
+    return res.sendFile(resolved.filePath);
+  } catch (err) {
+    return next(err);
+  }
 };

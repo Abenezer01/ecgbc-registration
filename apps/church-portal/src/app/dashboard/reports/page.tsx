@@ -21,7 +21,7 @@ import {
 } from "@/hooks/usePortalReports";
 import { useChurchProfile } from "@/hooks/useChurchProfile";
 import { fileUrl, getAttachmentFileName } from "@/lib/file-url";
-import { FileViewer } from "@/components/shared/FileViewer";
+import { FileViewer, FileViewerItem } from "@/components/shared/FileViewer";
 import { Landmark, Smartphone } from "lucide-react";
 import { InvoicePreviewModal } from "@/components/modals/InvoicePreviewModal";
 import { ReceiptPreviewModal } from "@/components/modals/ReceiptPreviewModal";
@@ -43,6 +43,7 @@ export default function ReportsPage() {
   const [viewerOpen, setViewerOpen] = useState(false);
   const [viewerUrl, setViewerUrl] = useState<string | null>(null);
   const [viewerName, setViewerName] = useState<string | null>(null);
+  const [viewerIndex, setViewerIndex] = useState(0);
 
   // Invoice/Receipt Preview states
   const [invoicePreviewOpen, setInvoicePreviewOpen] = useState(false);
@@ -186,8 +187,30 @@ export default function ReportsPage() {
     document.body.removeChild(link);
   };
 
+  const reportViewerItems: FileViewerItem[] = reports.flatMap((row) => {
+    const list: FileViewerItem[] = [];
+    if (row.file) {
+      list.push({
+        url: fileUrl("report", row.file),
+        name: getAttachmentFileName(`${row.year}-report`, row.file),
+        subtitle: `${row.year} E.C Annual Report`,
+      });
+    }
+    if (row.bankReceipt) {
+      list.push({
+        url: fileUrl("report", row.bankReceipt),
+        name: getAttachmentFileName(`${row.year}-bank-receipt`, row.bankReceipt),
+        subtitle: `${row.year} E.C Bank Receipt`,
+      });
+    }
+    return list;
+  });
+
   const triggerViewer = (relativeUrl: string, name: string) => {
-    setViewerUrl(fileUrl("report", relativeUrl));
+    const fullUrl = fileUrl("report", relativeUrl);
+    const matchedIdx = reportViewerItems.findIndex((item) => item.url === fullUrl);
+    setViewerIndex(matchedIdx >= 0 ? matchedIdx : 0);
+    setViewerUrl(fullUrl);
     setViewerName(name);
     setViewerOpen(true);
   };
@@ -668,6 +691,8 @@ export default function ReportsPage() {
         onClose={() => setViewerOpen(false)}
         fileUrl={viewerUrl}
         fileName={viewerName}
+        items={reportViewerItems}
+        initialIndex={viewerIndex}
       />
 
       <InvoicePreviewModal

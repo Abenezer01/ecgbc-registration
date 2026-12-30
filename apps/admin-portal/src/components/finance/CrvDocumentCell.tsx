@@ -3,7 +3,7 @@
 import React from "react";
 import { Receipt, FileDown, Eye } from "lucide-react";
 import { Button } from "@/components/ui";
-import { FileViewer } from "@/components/shared/FileViewer";
+import { FileViewer, FileViewerItem } from "@/components/shared/FileViewer";
 import { fileUrl, getAttachmentFileName } from "@/lib/file-url";
 import { ReceiptPreviewModal, ReceiptFeeData } from "./ReceiptPreviewModal";
 import { PaymentMethodRef } from "@/hooks/useFinance";
@@ -361,6 +361,8 @@ export function ReportAttachmentsCell({
 
 interface ReportDocumentModalsProps {
   viewerFile: { url: string; name: string } | null;
+  viewerItems?: FileViewerItem[];
+  viewerIndex?: number;
   onCloseViewer: () => void;
   onOpenViewer: (file: { url: string; name: string }) => void;
   receiptFee: ReceiptFeeData | null;
@@ -372,6 +374,8 @@ interface ReportDocumentModalsProps {
  */
 export function ReportDocumentModals({
   viewerFile,
+  viewerItems,
+  viewerIndex = 0,
   onCloseViewer,
   onOpenViewer,
   receiptFee,
@@ -396,6 +400,8 @@ export function ReportDocumentModals({
           onClose={onCloseViewer}
           fileUrl={viewerFile.url}
           fileName={viewerFile.name}
+          items={viewerItems}
+          initialIndex={viewerIndex}
         />
       )}
     </>

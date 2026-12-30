@@ -11,6 +11,8 @@ import api from "@/lib/api";
 import { toast } from "react-hot-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { PERMISSIONS } from "@/lib/permissions";
+import { FileViewer } from "@/components/shared/FileViewer";
+import { fileUrl } from "@/lib/file-url";
 
 interface DuplicateMatch {
   memberId: string;
@@ -131,6 +133,8 @@ export default function ApplicationReviewPage() {
 
   const [duplicates, setDuplicates] = useState<DuplicateMatch[]>([]);
   const [duplicatesLoading, setDuplicatesLoading] = useState(true);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [viewerIndex, setViewerIndex] = useState(0);
 
   useEffect(() => {
     const load = async () => {
@@ -229,7 +233,12 @@ export default function ApplicationReviewPage() {
   }
 
   const isPending = request.status === "PENDING";
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://api.registration.ecgbc.org/api/v1";
+
+  const fileItems = (request.files ?? []).map((f) => ({
+    url: fileUrl("file", f.file),
+    name: f.fileName || f.file,
+    subtitle: f.category?.description ?? "Uncategorized",
+  }));
 
   return (
     <div className="p-6 max-w-7xl mx-auto">
@@ -368,28 +377,35 @@ export default function ApplicationReviewPage() {
               <p className="text-sm text-neutral-400 italic">No documents were uploaded with this application.</p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {request.files.map((f) => {
-                  // Construct static file URL
-                  const baseUrl = apiBase.replace('/api/v1', '');
-                  const downloadUrl = `${baseUrl}/files/file/${encodeURIComponent(f.file)}`;
-                  
+                {request.files.map((f, idx) => {
+                  const authUrl = fileUrl("file", f.file);
+
                   return (
-                  <a
-                    key={f.id}
-                    href={downloadUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="group flex items-center gap-3 p-3.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/50 hover:border-amber-400 dark:hover:border-amber-500 hover:bg-amber-50 dark:hover:bg-amber-900/10 transition-all"
-                  >
-                    <div className="shrink-0"><FileIcon name={f.fileName || f.file} /></div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-neutral-900 dark:text-white truncate">{f.fileName || f.file}</p>
-                      <span className="inline-block mt-1 text-xs px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-700 text-neutral-500 dark:text-neutral-400">
-                        {f.category?.description ?? "Uncategorized"}
-                      </span>
+                    <div
+                      key={f.id}
+                      onClick={() => {
+                        setViewerIndex(idx);
+                        setViewerOpen(true);
+                      }}
+                      className="group cursor-pointer flex items-center gap-3 p-3.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/50 hover:border-amber-400 dark:hover:border-amber-500 hover:bg-amber-50 dark:hover:bg-amber-900/10 transition-all"
+                    >
+                      <div className="shrink-0"><FileIcon name={f.fileName || f.file} /></div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium text-neutral-900 dark:text-white truncate">{f.fileName || f.file}</p>
+                        <span className="inline-block mt-1 text-xs px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-700 text-neutral-500 dark:text-neutral-400">
+                          {f.category?.description ?? "Uncategorized"}
+                        </span>
+                      </div>
+                      <a
+                        href={`${authUrl}${authUrl.includes("?") ? "&" : "?"}download=1`}
+                        download={f.fileName || f.file}
+                        onClick={(e) => e.stopPropagation()}
+                        title="Download original"
+                        className="p-1.5 rounded-lg text-neutral-400 hover:text-amber-600 hover:bg-white dark:hover:bg-neutral-800 transition-colors shrink-0"
+                      >
+                        <Download size={14} />
+                      </a>
                     </div>
-                    <Download size={14} className="text-neutral-300 group-hover:text-amber-500 transition-colors shrink-0" />
-                  </a>
                   );
                 })}
               </div>
@@ -567,6 +583,17 @@ export default function ApplicationReviewPage() {
           )}
         </div>
       </div>
+      {/* File Viewer */}
+      {viewerOpen && fileItems[viewerIndex] && (
+        <FileViewer
+          open={viewerOpen}
+          onClose={() => setViewerOpen(false)}
+          fileUrl={fileItems[viewerIndex].url}
+          fileName={fileItems[viewerIndex].name}
+          items={fileItems}
+          initialIndex={viewerIndex}
+        />
+      )}
     </div>
   );
 }

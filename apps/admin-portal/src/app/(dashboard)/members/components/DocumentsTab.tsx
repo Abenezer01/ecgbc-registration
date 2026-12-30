@@ -14,7 +14,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { PERMISSIONS, filterAllowedFileTypes } from "@/lib/permissions";
 import { useDataLookups } from "@/hooks/useDataLookups";
 import { fileUrl } from "@/lib/file-url";
-import { FileViewer } from "@/components/shared/FileViewer";
+import { FileViewer, FileViewerItem } from "@/components/shared/FileViewer";
 import { useRequiredDocumentTypes } from "@/hooks/useDocumentCompleteness";
 
 interface DocumentsTabProps {
@@ -48,6 +48,7 @@ export function DocumentsTab({ member }: DocumentsTabProps) {
   const [viewerOpen, setViewerOpen] = useState(false);
   const [viewerUrl, setViewerUrl] = useState<string | null>(null);
   const [viewerName, setViewerName] = useState<string | null>(null);
+  const [viewerIndex, setViewerIndex] = useState(0);
 
   // ── queries & mutations ─────────────────────────────────────────────────────
   const { data: files = [], isLoading, refetch } = useMemberFiles({ memberId, isFromSelamMinster: false });
@@ -154,8 +155,20 @@ export function DocumentsTab({ member }: DocumentsTabProps) {
     document.body.removeChild(link);
   };
 
+  const viewerItems: FileViewerItem[] = files
+    .filter((file: any) => Boolean(file.file))
+    .map((file: any) => ({
+      url: fileUrl("file", file.file),
+      name: file.fileName || "Document",
+      subtitle: file.category?.name,
+    }));
+
   const triggerViewer = (relativeUrl: string, name: string) => {
-    setViewerUrl(fileUrl("file", relativeUrl));
+    const resolvedUrl = fileUrl("file", relativeUrl);
+    const matchedIdx = files.findIndex((file: any) => file.file === relativeUrl && (file.fileName || "Document") === name);
+    const fallbackIdx = matchedIdx >= 0 ? matchedIdx : files.findIndex((file: any) => file.file === relativeUrl);
+    setViewerIndex(fallbackIdx >= 0 ? fallbackIdx : 0);
+    setViewerUrl(resolvedUrl);
     setViewerName(name);
     setViewerOpen(true);
   };
@@ -422,6 +435,8 @@ export function DocumentsTab({ member }: DocumentsTabProps) {
           onClose={() => { setViewerOpen(false); setViewerUrl(null); setViewerName(null); }}
           fileUrl={viewerUrl}
           fileName={viewerName}
+          items={viewerItems}
+          initialIndex={viewerIndex}
         />
       )}
     </div>

@@ -12,6 +12,7 @@ import { BankSelectField, BankReceiptField } from "@/components/finance/ReportPa
 import { useAuth } from "@/hooks/useAuth";
 import { PERMISSIONS } from "@/lib/permissions";
 import { fileUrl, getAttachmentFileName } from "@/lib/file-url";
+import { FileViewerItem } from "@/components/shared/FileViewer";
 import { ReceiptFeeData } from "@/components/finance/ReceiptPreviewModal";
 import { CrvDocumentCell, ReportBankRefCell, ReportAttachmentsCell, ReportDocumentModals, reportToReceiptFee } from "@/components/finance/CrvDocumentCell";
 import ActionStateDrawer from "@/components/action-state/ActionStateDrawer";
@@ -44,6 +45,7 @@ export function ReportsTab({ member }: ReportsTabProps) {
 
   // File Viewer & CRV Receipt states
   const [viewerFile, setViewerFile] = useState<{ url: string; name: string } | null>(null);
+  const [viewerIndex, setViewerIndex] = useState(0);
   const [receiptFee, setReceiptFee] = useState<ReceiptFeeData | null>(null);
 
   // Queries & Mutations
@@ -191,8 +193,30 @@ export function ReportsTab({ member }: ReportsTabProps) {
     document.body.removeChild(link);
   };
 
+  const reportViewerItems: FileViewerItem[] = reports.flatMap((row: any) => {
+    const list: FileViewerItem[] = [];
+    if (row.file) {
+      list.push({
+        url: fileUrl("report", row.file),
+        name: getAttachmentFileName(`${row.year}-report`, row.file),
+        subtitle: `${row.year} E.C Annual Report`,
+      });
+    }
+    if (row.bankReceipt) {
+      list.push({
+        url: fileUrl("report", row.bankReceipt),
+        name: getAttachmentFileName(`${row.year}-bank-receipt`, row.bankReceipt),
+        subtitle: `${row.year} E.C Bank Receipt`,
+      });
+    }
+    return list;
+  });
+
   const triggerViewer = (relativeUrl: string, name: string) => {
-    setViewerFile({ url: fileUrl("report", relativeUrl), name });
+    const resolvedUrl = fileUrl("report", relativeUrl);
+    const matchedIdx = reportViewerItems.findIndex((item) => item.url === resolvedUrl);
+    setViewerIndex(matchedIdx >= 0 ? matchedIdx : 0);
+    setViewerFile({ url: resolvedUrl, name });
   };
 
   const openReceiptFromReport = (row: any) => {
@@ -517,6 +541,8 @@ export function ReportsTab({ member }: ReportsTabProps) {
 
       <ReportDocumentModals
         viewerFile={viewerFile}
+        viewerItems={reportViewerItems}
+        viewerIndex={viewerIndex}
         onCloseViewer={() => setViewerFile(null)}
         onOpenViewer={setViewerFile}
         receiptFee={receiptFee}

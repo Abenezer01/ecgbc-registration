@@ -77,9 +77,10 @@ export default function DocumentsPage() {
   const editFileInputRef                      = useRef<HTMLInputElement>(null);
 
   // ── viewer state ─────────────────────────────────────────────────────────────
-  const [viewerOpen, setViewerOpen]           = useState(false);
-  const [viewerUrl, setViewerUrl]             = useState<string | null>(null);
-  const [viewerName, setViewerName]           = useState<string | null>(null);
+  const [viewerOpen, setViewerOpen]             = useState(false);
+  const [viewerUrl, setViewerUrl]               = useState<string | null>(null);
+  const [viewerName, setViewerName]             = useState<string | null>(null);
+  const [viewerIndex, setViewerIndex]           = useState(0);
 
   // ── queries & mutations ──────────────────────────────────────────────────────
   const { data: files = [], isLoading, refetch } = useMemberFiles({ memberId, isFromSelamMinster: false });
@@ -210,9 +211,20 @@ export default function DocumentsPage() {
     document.body.removeChild(link);
   };
 
-  const triggerViewer = (relativeUrl: string, name: string) => {
+  const viewerItems = React.useMemo(
+    () =>
+      files.map((f, idx) => ({
+        url: fileUrl("file", f.file),
+        name: f.fileName || `Document ${idx + 1}`,
+        subtitle: (f as any).category?.description || (f as any).fileType?.description || undefined,
+      })),
+    [files]
+  );
+
+  const triggerViewer = (relativeUrl: string, name: string, index?: number) => {
     setViewerUrl(fileUrl("file", relativeUrl));
     setViewerName(name);
+    setViewerIndex(typeof index === "number" ? index : Math.max(0, files.findIndex((f) => f.file === relativeUrl)));
     setViewerOpen(true);
   };
 
@@ -367,7 +379,7 @@ export default function DocumentsPage() {
                       </div>
                       <div className="min-w-0 flex-1">
                         <p
-                          onClick={() => triggerViewer(file.file, file.fileName)}
+                          onClick={() => triggerViewer(file.file, file.fileName, idx)}
                           className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer transition-colors"
                         >
                           {file.fileName || `Document ${idx + 1}`}
@@ -384,7 +396,7 @@ export default function DocumentsPage() {
                         actions={[
                           presets.view({
                             label: "View",
-                            onClick: () => triggerViewer(file.file, file.fileName),
+                            onClick: () => triggerViewer(file.file, file.fileName, idx),
                             allowed: true,
                           }),
                           presets.download({
@@ -547,6 +559,8 @@ export default function DocumentsPage() {
           onClose={() => { setViewerOpen(false); setViewerUrl(null); setViewerName(null); }}
           fileUrl={viewerUrl}
           fileName={viewerName}
+          items={viewerItems}
+          initialIndex={viewerIndex}
         />
       )}
 

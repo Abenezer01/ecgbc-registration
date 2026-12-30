@@ -124,6 +124,15 @@ const corsOptions: cors.CorsOptions = {
     "X-API-Key",
     "X-Requested-With",
     "Accept",
+    "Range",
+  ],
+  exposedHeaders: [
+    "Content-Length",
+    "Content-Disposition",
+    "Content-Range",
+    "Accept-Ranges",
+    "X-Original-Size",
+    "X-Preview-Mode",
   ],
   maxAge: 86400,
 };

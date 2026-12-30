@@ -5,7 +5,7 @@ import { FolderOpen, Download, Eye, FileText } from "lucide-react";
 import { Button } from "@/components/ui";
 import { usePortalFiles } from "@/hooks/usePortalFiles";
 import { fileUrl } from "@/lib/file-url";
-import { FileViewer } from "@/components/shared/FileViewer";
+import { FileViewer, FileViewerItem } from "@/components/shared/FileViewer";
 
 export default function FilesPage() {
   const { data: files = [], isLoading } = usePortalFiles();
@@ -14,6 +14,7 @@ export default function FilesPage() {
   const [viewerOpen, setViewerOpen] = useState(false);
   const [viewerUrl, setViewerUrl] = useState<string | null>(null);
   const [viewerName, setViewerName] = useState<string | null>(null);
+  const [viewerIndex, setViewerIndex] = useState(0);
 
   const handleDownload = (fileName: string, relativeUrl: string) => {
     const link = document.createElement("a");
@@ -24,8 +25,18 @@ export default function FilesPage() {
     document.body.removeChild(link);
   };
 
+  const viewerItems: FileViewerItem[] = files
+    .filter((file: any) => Boolean(file.file))
+    .map((file: any) => ({
+      url: fileUrl("file", file.file),
+      name: file.fileName || "Document",
+      subtitle: file.category?.name,
+    }));
+
   const triggerViewer = (relativeUrl: string, name: string) => {
     const fullUrl = fileUrl("file", relativeUrl);
+    const matchedIdx = viewerItems.findIndex((item) => item.url === fullUrl);
+    setViewerIndex(matchedIdx >= 0 ? matchedIdx : 0);
     setViewerUrl(fullUrl);
     setViewerName(name);
     setViewerOpen(true);
@@ -113,7 +124,9 @@ export default function FilesPage() {
         open={viewerOpen} 
         onClose={() => setViewerOpen(false)} 
         fileUrl={viewerUrl} 
-        fileName={viewerName} 
+        fileName={viewerName}
+        items={viewerItems}
+        initialIndex={viewerIndex}
       />
     </div>
   );
